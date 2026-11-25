@@ -1,0 +1,10 @@
+.DS_Store
+.venv/
+__pycache__/
+data/
+checkpoints/
+runs/
+wandb/
+*.pt
+*.ckpt
+.env
