@@ -1,0 +1,309 @@
+<title>ECG Learned Tokens Plan</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&family=Space+Grotesk:wght@500;600&display=swap">
+<style>
+/* Layout: one reading column on ECG-paper neutrals; the trace colour marks heartbeats, the cut colour marks the model's choices. */
+:root {
+  --bg: #f6f8f9; --surface: #ffffff; --ink: #13212c; --muted: #5b6b78; --rule: #d5dde3;
+  --trace: #c8324b; --cut: #1c62c4; --grid: #f1d9dd;
+  --display: "Space Grotesk", "Helvetica Neue", Arial, sans-serif;
+  --body: "IBM Plex Sans", "Segoe UI", Arial, sans-serif;
+  --mono: "IBM Plex Mono", ui-monospace, Menlo, monospace;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --bg: #0e151b; --surface: #151f28; --ink: #e6edf2; --muted: #93a4b3; --rule: #293948;
+  --trace: #ff6f86; --cut: #74b4ff; --grid: #2a2026; color-scheme: dark } }
+:root[data-theme="dark"] {
+  --bg: #0e151b; --surface: #151f28; --ink: #e6edf2; --muted: #93a4b3; --rule: #293948;
+  --trace: #ff6f86; --cut: #74b4ff; --grid: #2a2026; color-scheme: dark }
+body { background: var(--bg); color: var(--ink); font: 400 16px/1.6 var(--body); }
+.page { max-width: 860px; margin: 0 auto; padding-block: 40px 64px;
+  padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px));
+  display: flex; flex-direction: column; gap: 40px; }
+header.top { display: flex; flex-direction: column; gap: 12px; border-bottom: 2px solid var(--ink); padding-bottom: 24px; }
+.eyebrow { font: 500 12px/1.4 var(--mono); letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+h1 { font: 600 clamp(28px, 5vw, 40px)/1.12 var(--display); margin: 0; text-wrap: balance; }
+h2 { font: 600 22px/1.25 var(--display); margin: 0; text-wrap: balance; }
+h3 { font: 600 16px/1.3 var(--body); margin: 0; }
+p { margin: 0; max-width: 68ch; }
+.lede { font-size: 18px; color: var(--ink); }
+section { display: flex; flex-direction: column; gap: 14px; }
+.facts { display: flex; flex-wrap: wrap; gap: 8px 24px; font: 400 13px/1.5 var(--mono); color: var(--muted); }
+.facts b { color: var(--ink); font-weight: 500; }
+ul { margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 6px; max-width: 68ch; }
+.scroll { overflow-x: auto; }
+table { border-collapse: collapse; width: 100%; font-size: 14.5px; line-height: 1.45; }
+th, td { text-align: left; vertical-align: top; padding: 9px 12px 9px 0; border-bottom: 1px solid var(--rule); }
+th { font: 500 12px/1.4 var(--mono); letter-spacing: .05em; text-transform: uppercase; color: var(--muted); border-bottom: 1px solid var(--ink); white-space: nowrap; }
+td.k { font-weight: 600; white-space: nowrap; }
+td.n, .num { font-family: var(--mono); font-variant-numeric: tabular-nums; white-space: nowrap; }
+figure { margin: 0; display: flex; flex-direction: column; gap: 8px; }
+figcaption { font-size: 13.5px; color: var(--muted); max-width: 68ch; }
+.panel { background: var(--surface); border: 1px solid var(--rule); padding: 12px; }
+svg { display: block; }
+.bx { fill: var(--surface); stroke: var(--ink); stroke-width: 1.2; }
+.bx.hl { stroke: var(--cut); stroke-width: 2; }
+.tx { fill: var(--ink); font: 500 13px var(--body); }
+.ts { fill: var(--muted); font: 400 11.5px var(--mono); }
+.ar { stroke: var(--muted); stroke-width: 1.4; fill: none; }
+.lane { fill: var(--muted); font: 500 11px var(--mono); letter-spacing: .04em; }
+.gridl { stroke: var(--grid); stroke-width: 1; }
+.tr { fill: none; stroke: var(--trace); stroke-width: 1.8; stroke-linejoin: round; }
+.tick-even { stroke: var(--muted); stroke-width: 1.5; }
+.tick-beat { stroke: var(--trace); stroke-width: 2; }
+.q { fill: var(--cut); font: 600 15px var(--display); }
+.tag { font: 500 11.5px/1 var(--mono); padding: 4px 7px; border: 1px solid var(--rule); color: var(--muted); white-space: nowrap; }
+.tag.core { border-color: var(--ink); color: var(--ink); }
+a { color: var(--cut); }
+a:focus-visible { outline: 2px solid var(--cut); outline-offset: 2px; }
+footer { font-size: 13.5px; color: var(--muted); border-top: 1px solid var(--rule); padding-top: 16px; display: flex; flex-direction: column; gap: 6px; }
+</style>
+
+<div class="page">
+
+<header class="top">
+  <div class="eyebrow">AI 380H, AI in Healthcare · High-risk Project · Fall 2026</div>
+  <h1>Does a model that learns its own tokens discover the heartbeat?</h1>
+  <p class="lede">A project plan for training H-Net, an architecture that chooses where to cut its input, on raw ECG recordings, and comparing its cuts with the beats of the heart.</p>
+  <div class="facts">
+    <span><b>Author</b> Juan Ruiz Valencia</span>
+    <span><b>Plan dated</b> Nov 25, 2026</span>
+    <span><b>Hard close</b> Mon Nov 30, 10:59 PM Austin</span>
+    <span><b>Status</b> repository set up, no training yet</span>
+  </div>
+</header>
+
+<section>
+  <h2>The question</h2>
+  <p>A sequence model cannot read a long signal in one piece. The signal is first cut into units, called tokens. For signals from the body, people choose those cuts in advance, usually as equal windows. H-Net, published in 2025, learns where to cut while it learns everything else. It has been tried on text, code and DNA.</p>
+  <p>This project gives it the electrical signal of the heart and asks two things.</p>
+  <ul>
+    <li><b>Do the learned cuts line up with heartbeats</b>, although nothing tells the model what a heartbeat is?</li>
+    <li><b>Does learning the cuts help</b>, compared with cutting evenly or not cutting, at predicting the signal and at recognising heart conditions?</li>
+  </ul>
+  <p>One search found no earlier use of learned chunking on ECG or other signals from the body. A fuller search is owed before the report says so.</p>
+</section>
+
+<section>
+  <h2>What the experiment looks at</h2>
+  <figure>
+    <div class="panel scroll">
+      <svg id="ecg" viewBox="0 0 820 230" width="820" height="230" role="img" aria-label="A synthetic ECG trace above three rows: even cuts, heartbeat positions, and an empty row for the cuts the model will choose."></svg>
+    </div>
+    <figcaption>Illustration with a synthetic trace, not data. Even cuts ignore the rhythm. The heartbeats are known for every recording. The bottom row is what the trained model will fill in, and comparing it with the row above is the main result.</figcaption>
+  </figure>
+</section>
+
+<section>
+  <h2>What goes in and what comes out</h2>
+  <div class="scroll"><table>
+    <thead><tr><th>Step</th><th>What it is</th></tr></thead>
+    <tbody>
+      <tr><td class="k">Input</td><td>One recording: 10 seconds of one lead. At 100 samples per second that is 1,000 voltage readings, each rounded to one of 256 levels. The model reads a list of 1,000 small whole numbers. <span class="tag">proposed start</span></td></tr>
+      <tr><td class="k">Training task</td><td>Predict the next value from the true values before it (teacher forcing). No labels and no beat positions are used.</td></tr>
+      <tr><td class="k">Output 1</td><td>The cuts: the positions where H-Net ended a piece, for every recording.</td></tr>
+      <tr><td class="k">Output 2</td><td>The prediction loss on recordings the model has not seen, in bits per value.</td></tr>
+      <tr><td class="k">Output 3</td><td>A summary of each recording from inside the model, given to a small classifier to recognise conditions.</td></tr>
+    </tbody>
+  </table></div>
+</section>
+
+<section>
+  <h2>Workflow</h2>
+  <figure>
+    <div class="panel scroll">
+      <svg viewBox="0 0 840 300" width="840" height="300" role="img" aria-label="Workflow: PTB-XL recordings are encoded as bytes, three models are trained to predict the next value, and three measures are taken.">
+        <defs><marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 L10 5 L0 10 z" fill="var(--muted)"/></marker></defs>
+        <rect class="bx" x="10" y="110" width="150" height="80"/>
+        <text class="tx" x="85" y="140" text-anchor="middle">PTB-XL</text>
+        <text class="ts" x="85" y="158" text-anchor="middle">21,799 recordings</text>
+        <text class="ts" x="85" y="174" text-anchor="middle">10 s, 12 leads</text>
+        <path class="ar" d="M160 150 H200" marker-end="url(#ah)"/>
+        <rect class="bx" x="202" y="110" width="150" height="80"/>
+        <text class="tx" x="277" y="140" text-anchor="middle">Encode</text>
+        <text class="ts" x="277" y="158" text-anchor="middle">voltage to 256 levels</text>
+        <text class="ts" x="277" y="174" text-anchor="middle">1,000 bytes each</text>
+        <path class="ar" d="M352 150 H376 V50 H396" marker-end="url(#ah)"/>
+        <path class="ar" d="M352 150 H396" marker-end="url(#ah)"/>
+        <path class="ar" d="M352 150 H376 V250 H396" marker-end="url(#ah)"/>
+        <rect class="bx" x="398" y="20" width="170" height="60"/>
+        <text class="tx" x="483" y="46" text-anchor="middle">Plain model</text>
+        <text class="ts" x="483" y="64" text-anchor="middle">no cuts</text>
+        <rect class="bx" x="398" y="120" width="170" height="60"/>
+        <text class="tx" x="483" y="146" text-anchor="middle">Fixed-window model</text>
+        <text class="ts" x="483" y="164" text-anchor="middle">even cuts</text>
+        <rect class="bx hl" x="398" y="220" width="170" height="60"/>
+        <text class="tx" x="483" y="246" text-anchor="middle">H-Net</text>
+        <text class="ts" x="483" y="264" text-anchor="middle">learned cuts</text>
+        <path class="ar" d="M568 50 H610 V150 H650" marker-end="url(#ah)"/>
+        <path class="ar" d="M568 150 H650" marker-end="url(#ah)"/>
+        <path class="ar" d="M568 250 H610 V150" />
+        <path class="ar" d="M568 250 H650" marker-end="url(#ah)"/>
+        <path class="ar" d="M610 150 V50 H650" marker-end="url(#ah)"/>
+        <rect class="bx" x="652" y="20" width="178" height="60"/>
+        <text class="tx" x="741" y="46" text-anchor="middle">Diagnosis probe</text>
+        <text class="ts" x="741" y="64" text-anchor="middle">AUROC on labels</text>
+        <rect class="bx" x="652" y="120" width="178" height="60"/>
+        <text class="tx" x="741" y="146" text-anchor="middle">Signal prediction</text>
+        <text class="ts" x="741" y="164" text-anchor="middle">bits per value</text>
+        <rect class="bx hl" x="652" y="220" width="178" height="60"/>
+        <text class="tx" x="741" y="246" text-anchor="middle">Cuts vs heartbeats</text>
+        <text class="ts" x="741" y="264" text-anchor="middle">main result</text>
+      </svg>
+    </div>
+    <figcaption>All three models are trained on the same encoded recordings and the same task. Prediction and the probe are measured for all three. The cuts exist only for H-Net and are compared with known beat positions.</figcaption>
+  </figure>
+</section>
+
+<section>
+  <h2>The three models</h2>
+  <div class="scroll"><table>
+    <thead><tr><th>Model</th><th>How it cuts</th><th>Why it is here</th></tr></thead>
+    <tbody>
+      <tr><td class="k">Plain model</td><td>It does not. Every sample is processed at full length.</td><td>The simplest fair comparison, and the first thing trained, to prove the data pipeline.</td></tr>
+      <tr><td class="k">Fixed-window model</td><td>Equal windows chosen in advance, sized to give about as many pieces as H-Net.</td><td>Separates "cutting helps" from "choosing the cuts helps".</td></tr>
+      <tr><td class="k">H-Net</td><td>A part of the network scores each position for ending a piece. A setting controls how often it cuts on average.</td><td>The model under test, trained from scratch at several cut rates.</td></tr>
+    </tbody>
+  </table></div>
+  <p>The H-Net code is public under the MIT license. It contains the model and no training script, and it needs an NVIDIA graphics card, so the training loop is written for this project and runs on a rented machine.</p>
+</section>
+
+<section>
+  <h2>Stages and outcomes</h2>
+  <p>Each stage ends with a finished result. The project is complete after stage 1. Later stages add findings, and a stage that is not reached becomes future work.</p>
+  <div class="scroll"><table>
+    <thead><tr><th>Stage</th><th>What runs</th><th>What it must produce</th><th></th></tr></thead>
+    <tbody>
+      <tr><td class="k">1. Small</td><td>All three models at one small size, one lead at the low sampling rate. H-Net at a few cut rates.</td><td>Cuts against heartbeats with pictures, prediction loss, probe score.</td><td><span class="tag core">core</span></td></tr>
+      <tr><td class="k">2. Sizes</td><td>The best one or two settings at two larger sizes.</td><td>The same measures against model size, and where memorising starts.</td><td><span class="tag">extension</span></td></tr>
+      <tr><td class="k">3. More data</td><td>More of PTB-XL first (more leads, 500 samples per second), then outside datasets if access allows.</td><td>Whether more data changes where the model cuts.</td><td><span class="tag">extension</span></td></tr>
+    </tbody>
+  </table></div>
+  <p>In every stage the cuts are saved at regular points during training, so the report can show when beat-aligned cuts appear, if they do.</p>
+  <h3>Outcomes committed to</h3>
+  <ul>
+    <li><b>Primary.</b> At stage 1, do the learned cuts line up with heartbeats better than even cuts and random cuts at the same rate?</li>
+    <li><b>Secondary.</b> Does H-Net predict the signal better, and recognise conditions better, than the other two at similar size and cost?</li>
+    <li><b>Always reported.</b> Training cost and any instability.</li>
+  </ul>
+</section>
+
+<section>
+  <h2>How the cuts are judged</h2>
+  <div class="scroll"><table>
+    <thead><tr><th>Measure</th><th>Definition, to be fixed before the final runs are read</th></tr></thead>
+    <tbody>
+      <tr><td class="k">Hit rate</td><td>The share of heartbeats that have a cut within a small tolerance, a few hundredths of a second.</td></tr>
+      <tr><td class="k">Precision</td><td>The share of cuts that fall near a heartbeat.</td></tr>
+      <tr><td class="k">Against chance</td><td>The same two numbers for cuts placed evenly and at random at the same rate, so a high score cannot come from cutting often.</td></tr>
+      <tr><td class="k">Pictures</td><td>Single recordings with the cuts drawn on them.</td></tr>
+    </tbody>
+  </table></div>
+</section>
+
+<section>
+  <h2>What each result would mean</h2>
+  <div class="scroll"><table>
+    <thead><tr><th>Result</th><th>Meaning</th></tr></thead>
+    <tbody>
+      <tr><td>Cuts fall on heartbeats and diagnosis improves</td><td>The model found the natural unit of the data by itself, and the unit is useful.</td></tr>
+      <tr><td>Cuts fall on heartbeats, no gain in diagnosis</td><td>The model rediscovers known structure, but even windows were already good enough for this task.</td></tr>
+      <tr><td>Cuts are regular or look arbitrary</td><td>Learned cutting does not find physiology on its own in this signal. The report shows what it finds instead.</td></tr>
+      <tr><td>Training is unstable</td><td>The architecture does not carry over to this data without changes. The report documents what was tried.</td></tr>
+    </tbody>
+  </table></div>
+</section>
+
+<section>
+  <h2>Schedule</h2>
+  <div class="scroll"><table>
+    <thead><tr><th>Day</th><th>Milestone</th><th>Work</th><th>Issues</th></tr></thead>
+    <tbody>
+      <tr><td class="n">Wed Nov 25</td><td class="k">M1 Running end to end</td><td>Rented GPU runs the H-Net code. Data downloaded and encoded. Beat positions. Plain baseline trains.</td><td class="n">#1 to #7</td></tr>
+      <tr><td class="n">Thu Nov 26</td><td class="k">M2 H-Net trains on ECG</td><td>Training loop, short stable run, fixed-window model, long runs launched.</td><td class="n">#8 to #12</td></tr>
+      <tr><td class="n">Fri Nov 27</td><td class="k">M3 Analysis</td><td>Cuts against heartbeats, probe, table and figures. Experiments freeze.</td><td class="n">#13 to #20</td></tr>
+      <tr><td class="n">Sat Nov 28</td><td class="k">M4 Report</td><td>Full draft in the ACM template.</td><td class="n">#21 to #23</td></tr>
+      <tr><td class="n">Sun Nov 29</td><td class="k">M5 Slides and video</td><td>Slides, rehearsal, recording, upload.</td><td class="n">#24, #25</td></tr>
+      <tr><td class="n">Mon Nov 30</td><td class="k">M6 Submit</td><td>All four deliverables in by 8 PM.</td><td class="n">#26 to #28</td></tr>
+    </tbody>
+  </table></div>
+</section>
+
+<section>
+  <h2>Data and compute</h2>
+  <div class="scroll"><table>
+    <thead><tr><th>Resource</th><th>Detail</th></tr></thead>
+    <tbody>
+      <tr><td class="k">Dataset</td><td>PTB-XL v1.0.3: <span class="num">21,799</span> twelve-lead recordings from <span class="num">18,869</span> patients, 10 seconds each, at 500 and 100 samples per second, 71 kinds of diagnostic statement, a recommended 10-fold split. Open access, CC BY 4.0, 3.0 GB.</td></tr>
+      <tr><td class="k">Scale</td><td>One lead at the low rate is about 22 million values. That supports small models, a few million to tens of millions of parameters, so the budget goes to many runs.</td></tr>
+      <tr><td class="k">Training machine</td><td>Proposed: one H100 with 80 GB on a rented cloud service, about $2.89 an hour on the provider's page of Nov 25, running several small jobs at once and stopped when idle.</td></tr>
+      <tr><td class="k">Budget</td><td>$150 to $200 for compute, with room to raise it a little, plus 96 Colab units held for debugging.</td></tr>
+      <tr><td class="k">Laptop</td><td>The plain baseline and all analysis. The H-Net code cannot run on it.</td></tr>
+    </tbody>
+  </table></div>
+</section>
+
+<section>
+  <h2>Risks and fallbacks</h2>
+  <div class="scroll"><table>
+    <thead><tr><th>Risk</th><th>Response</th></tr></thead>
+    <tbody>
+      <tr><td>H-Net does not train stably on a signal</td><td>In order: a smaller model; one lead at the low rate; a minimal version of the chunking step on a plain model. Each still yields cuts to compare.</td></tr>
+      <tr><td>The H-Net libraries will not build on the rented machine</td><td>Found out in the first session, before any long run is paid for.</td></tr>
+      <tr><td>Cuts look arbitrary</td><td>A reportable result. Show what the cuts correlate with instead.</td></tr>
+      <tr><td>Someone has done this already</td><td>A proper search before the report is written. The comparison stands either way.</td></tr>
+    </tbody>
+  </table></div>
+</section>
+
+<section>
+  <h2>Decisions still open</h2>
+  <ul>
+    <li>Which leads, which sampling rate, and how voltage becomes 256 levels.</li>
+    <li>Where the reference heartbeat positions come from: the dataset's companion, or a standard beat detector.</li>
+    <li>The model sizes for stage 2, set after the first run shows speed and memorising.</li>
+    <li>A fourth model with cuts forced at the known heartbeats, as an upper reference.</li>
+  </ul>
+</section>
+
+<section>
+  <h2>Sources</h2>
+  <ul>
+    <li>Hwang, Wang, Gu. "Dynamic Chunking for End-to-End Hierarchical Sequence Modeling." <a href="https://arxiv.org/abs/2507.07955">arXiv:2507.07955</a>, 2025.</li>
+    <li>Wagner et al. "PTB-XL, a large publicly available electrocardiography dataset." Scientific Data 7:154, 2020. <a href="https://physionet.org/content/ptb-xl/1.0.3/">Dataset page</a>.</li>
+    <li>Strodthoff, Wagner, Schaeffter, Samek. "Deep Learning for ECG Analysis: Benchmarks and Insights from PTB-XL." <a href="https://arxiv.org/abs/2004.13701">arXiv:2004.13701</a>, 2020.</li>
+    <li>H-Net code: <a href="https://github.com/goombalab/hnet">github.com/goombalab/hnet</a>.</li>
+  </ul>
+</section>
+
+<footer>
+  <span>Citations were confirmed against arXiv, Crossref and the dataset's page. The papers have not yet been read in full by the author.</span>
+  <span>Drafted with an AI assistant at the author's direction. The report's text is the author's own.</span>
+</footer>
+
+</div>
+
+<script>
+(function () {
+  var svg = document.getElementById('ecg'), NS = 'http://www.w3.org/2000/svg';
+  function el(tag, attrs, text) { var e = document.createElementNS(NS, tag); for (var k in attrs) e.setAttribute(k, attrs[k]); if (text) e.textContent = text; svg.appendChild(e); return e; }
+  function g(t, m, s) { var d = (t - m) / s; return Math.exp(-d * d); }
+  var x0 = 110, W = 700, base = 78, widths = [150, 128, 162, 120, 140], pts = [], beats = [], x = x0;
+  for (var gx = x0; gx <= x0 + W; gx += 35) el('line', { class: 'gridl', x1: gx, y1: 14, x2: gx, y2: 112 });
+  for (var gy = 14; gy <= 112; gy += 24.5) el('line', { class: 'gridl', x1: x0, y1: gy, x2: x0 + W, y2: gy });
+  widths.forEach(function (w) {
+    for (var i = 0; i < 60; i++) {
+      var t = i / 60, y = base - 6 * g(t, .18, .035) + 5 * g(t, .36, .010) - 56 * g(t, .40, .012) + 10 * g(t, .44, .012) - 12 * g(t, .66, .06);
+      pts.push((x + t * w).toFixed(1) + ',' + y.toFixed(1));
+    }
+    beats.push(x + .40 * w); x += w;
+  });
+  pts.push((x0 + W) + ',' + base);
+  el('polyline', { class: 'tr', points: pts.join(' ') });
+  var lanes = [['EVEN CUTS', 142], ['HEARTBEATS', 172], ['LEARNED CUTS', 202]];
+  lanes.forEach(function (l) { el('text', { class: 'lane', x: 0, y: l[1] + 4 }, l[0]); el('line', { class: 'gridl', x1: x0, y1: l[1], x2: x0 + W, y2: l[1] }); });
+  for (var c = x0; c <= x0 + W + 1; c += 70) el('line', { class: 'tick-even', x1: c, y1: 134, x2: c, y2: 150 });
+  beats.forEach(function (b) { el('line', { class: 'tick-beat', x1: b, y1: 164, x2: b, y2: 180 }); });
+  for (var q = 0; q < 5; q++) el('text', { class: 'q', x: x0 + 60 + q * 140, y: 207, 'text-anchor': 'middle' }, '?');
+})();
+</script>
