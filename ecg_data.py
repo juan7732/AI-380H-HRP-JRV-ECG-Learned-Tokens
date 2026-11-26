@@ -1,0 +1,167 @@
+"""ECG data for the project: lead II of PTB-XL at 100 samples per second, one byte per sample.
+
+    ./download_data.sh ptb-xl ptb-xl-plus      fetch the datasets (once)
+    uv run python ecg_data.py                  build data/encoded/
+    uv run python ecg_data.py --figures        build, then draw the check figures into figures/
+
+Everything built here goes into data/, which is git-ignored. Other scripts import
+encode, decode and load_encoded from this file.
+"""
+
+import json
+import sys
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+import wfdb
+
+PTBXL = Path("data/ptb-xl/ptb-xl-a-large-publicly-available-electrocardiography-dataset-1.0.3")
+FIDUCIALS = Path("data/ptb-xl-plus/ptb-xl-a-comprehensive-electrocardiographic-feature-dataset-1.0.1/fiducial_points/ecgdeli")
+OUT = Path("data/encoded")
+
+# The encoding (issue #4).
+LEAD = "II"
+RATE = 100          # samples per second
+STEP_MV = 1 / 64    # one level is 1/64 of a millivolt (15.625 microvolts)
+ZERO_LEVEL = 128    # the level that means 0 mV
+
+# The split recommended by the dataset paper (Wagner et al. 2020).
+TRAIN_FOLDS = [1, 2, 3, 4, 5, 6, 7, 8]
+VAL_FOLD = 9
+TEST_FOLD = 10
+
+
+def encode(mv):
+    """Millivolts to levels 0..255. Level 0 is -2 mV, level 255 is +1.984 mV; anything beyond is clipped."""
+    levels = np.round(np.asarray(mv) / STEP_MV) + ZERO_LEVEL
+    return np.clip(levels, 0, 255).astype(np.uint8)
+
+
+def decode(levels):
+    """Levels 0..255 back to millivolts."""
+    return (np.asarray(levels).astype(np.float32) - ZERO_LEVEL) * STEP_MV
+
+
+def load_signals(table):
+    """Lead II of every recording in the table, in millivolts. Shape: (recordings, 1000)."""
+    lead = wfdb.rdheader(str(PTBXL / table.filename_lr.iloc[0])).sig_name.index(LEAD)
+    signals = np.empty((len(table), 10 * RATE), dtype=np.float32)
+    for row, name in enumerate(table.filename_lr):
+        signals[row] = wfdb.rdsamp(str(PTBXL / name), channels=[lead])[0][:, 0]
+    return signals
+
+
+def fiducial_points(ecg_id):
+    """The marks PTB-XL+ gives for one recording on lead II, found by the ECGdeli software.
+
+    Returns {kind: [positions]} with positions in samples at 100 per second, for example
+    {"R peak": [23, 116, ...], "QRS onset": [17, 110, ...], ...}. Empty if PTB-XL+ has no file.
+    """
+    path = FIDUCIALS / f"{ecg_id // 1000 * 1000:05d}" / f"{ecg_id:05d}_points_lead_{LEAD}"
+    if not Path(f"{path}.atr").exists():
+        return {}
+    marks = wfdb.rdann(str(path), "atr")  # positions are at 500 samples per second
+    points = {}
+    for sample, kind in zip(marks.sample, marks.aux_note):
+        points.setdefault(kind, []).append(min(round(int(sample) / 5), 10 * RATE - 1))
+    return points
+
+
+def build():
+    """Encode every recording and collect its marks. Writes two files into data/encoded/."""
+    table = pd.read_csv(PTBXL / "ptbxl_database.csv")
+    signals = load_signals(table)
+    levels = encode(signals)
+
+    OUT.mkdir(parents=True, exist_ok=True)
+    np.savez(OUT / "lead2_100hz.npz", levels=levels, ecg_id=table.ecg_id.to_numpy(), fold=table.strat_fold.to_numpy())
+    points = {int(ecg_id): fiducial_points(int(ecg_id)) for ecg_id in table.ecg_id}
+    (OUT / "fiducial_points.json").write_text(json.dumps(points))
+
+    error = np.abs(decode(levels) - signals)
+    clipped = (signals < decode(0)) | (signals > decode(255))
+    without_marks = [ecg_id for ecg_id, p in points.items() if "R peak" not in p]
+    print(f"recordings {len(table)}, patients {table.patient_id.nunique()}")
+    print(f"train {table.strat_fold.isin(TRAIN_FOLDS).sum()}, validation {(table.strat_fold == VAL_FOLD).sum()}, test {(table.strat_fold == TEST_FOLD).sum()}")
+    print(f"round trip, all samples:       average error {error.mean() * 1000:.2f} uV, worst {error.max():.3f} mV")
+    print(f"round trip, unclipped samples: average error {error[~clipped].mean() * 1000:.2f} uV, worst {error[~clipped].max() * 1000:.2f} uV")
+    print(f"clipped: {clipped.mean() * 100:.4f}% of samples, in {clipped.any(axis=1).sum()} recordings")
+    print(f"R peaks: {sum(len(p.get('R peak', [])) for p in points.values())} in all; recordings without marks: {without_marks}")
+    return table, signals
+
+
+def load_encoded():
+    """What build() saved: levels (recordings, 1000) uint8, ecg_id, fold, and the marks keyed by ecg_id."""
+    saved = np.load(OUT / "lead2_100hz.npz")
+    points = {int(ecg_id): p for ecg_id, p in json.loads((OUT / "fiducial_points.json").read_text()).items()}
+    return saved["levels"], saved["ecg_id"], saved["fold"], points
+
+
+# ---------------------------------------------------------------------------
+# Check figures. Nothing below is needed for training.
+
+BLUE, ORANGE, GREY, GRID = "#2a78d6", "#eb6834", "#52514e", "#e1e0d9"
+
+
+def style(ax, ylabel):
+    ax.set_ylabel(ylabel, color=GREY)
+    ax.grid(color=GRID, linewidth=0.6)
+    ax.tick_params(colors=GREY)
+    ax.margins(x=0)
+    for side in ax.spines.values():
+        side.set_color(GRID)
+
+
+def draw_round_trip(table, signals):
+    """One ordinary recording and the most clipped one, before and after encode then decode."""
+    import matplotlib.pyplot as plt
+
+    seconds = np.arange(10 * RATE) / RATE
+    clipped = ((signals < decode(0)) | (signals > decode(255))).sum(axis=1)
+    rows = [0, int(clipped.argmax())]
+    notes = ["an ordinary recording", f"the most clipped recording ({clipped.max()} of 1,000 samples outside the range)"]
+    fig, axes = plt.subplots(4, 1, figsize=(12, 9.5), height_ratios=[3, 1.2, 3, 1.2])
+    for (top, bottom), row, note in zip([axes[:2], axes[2:]], rows, notes):
+        back = decode(encode(signals[row]))
+        top.plot(seconds, signals[row], color=BLUE, linewidth=2.6, label="original")
+        top.plot(seconds, back, color=ORANGE, linewidth=1.0, label="after encode and decode")
+        top.set_title(f"Recording {table.ecg_id.iloc[row]}, lead II: {note}", loc="left", fontsize=11)
+        style(top, "mV")
+        bottom.plot(seconds, (back - signals[row]) * 1000, color=GREY, linewidth=0.8)
+        style(bottom, "error, uV")
+    axes[0].legend(loc="lower right", bbox_to_anchor=(1, 1), frameon=False, ncols=2)
+    axes[-1].set_xlabel("seconds", color=GREY)
+    fig.tight_layout()
+    fig.savefig("figures/round-trip.png", dpi=150)
+
+
+def draw_beat_positions(table, signals):
+    """Three validation recordings of different kinds, with the PTB-XL+ R peaks drawn on them."""
+    import matplotlib.pyplot as plt
+
+    seconds = np.arange(10 * RATE) / RATE
+    wanted = {"NORM": "normal ECG", "AFIB": "atrial fibrillation", "PVC": "premature ventricular beats"}
+    validation = table[table.strat_fold == VAL_FOLD]
+    fig, axes = plt.subplots(3, 1, figsize=(12, 9))
+    for ax, (code, name) in zip(axes, wanted.items()):
+        row = validation.index[validation.scp_codes.str.contains(f"'{code}'")][0]
+        ecg_id = int(table.ecg_id[row])
+        peaks = fiducial_points(ecg_id)["R peak"]
+        ax.plot(seconds, decode(encode(signals[row])), color=BLUE, linewidth=1.2)
+        for peak in peaks:
+            ax.axvline(peak / RATE, color=ORANGE, linewidth=1.0, alpha=0.9)
+        ax.set_title(f"Recording {ecg_id}, {name} ({code}): {len(peaks)} R peaks from PTB-XL+ (orange lines)", loc="left", fontsize=11)
+        style(ax, "mV")
+    axes[-1].set_xlabel("seconds", color=GREY)
+    fig.tight_layout()
+    fig.savefig("figures/beat-positions.png", dpi=150)
+
+
+if __name__ == "__main__":
+    table, signals = build()
+    if "--figures" in sys.argv:
+        Path("figures").mkdir(exist_ok=True)
+        draw_round_trip(table, signals)
+        draw_beat_positions(table, signals)
+        print("figures written to figures/")
