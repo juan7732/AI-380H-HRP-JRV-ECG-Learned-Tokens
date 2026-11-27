@@ -2,6 +2,64 @@
 
 Dated record of what was tried, what failed and what changed. Newest first.
 
+## 2026-11-26, night · Stage 1 results on the test fold: the cuts fall on the heartbeats, and that does not improve prediction
+
+**What ran.** Thirteen models side by side on one H200, each trained until its validation loss had not improved for 1,200 steps, keeping the checkpoint that was best on validation (`run_batch.sh`). The test fold was used once per model, from that checkpoint. One run per model.
+
+- H-Net choosing its own cuts, at target chunk lengths 4, 8, 16 and 32.
+- The same network with a cut forced every 4, 8, 16 and 32 samples (`--cuts fixed`): the fixed-window comparison, issue #10. Everything is identical except who chooses the cuts.
+- H-Net on the curved encoding, at 16 and 32.
+- Plain models with no chunking: the small one (5.1 million parameters), one at H-Net's size (11.2 million), and that one on the curved encoding.
+
+**The measure, fixed by the author before these results were read (issue #13).** Tolerance 50 ms. *Near*: of a model's cuts, the share within 50 ms of a beat mark. *Reached*: of the beat marks, the share with a cut within 50 ms. Each compared with cuts placed without looking at the signal, as many per recording as the model made: evenly spaced, and random. Beat marks from PTB-XL+ on lead II; R peak, and separately the start of the QRS. Code: `boundary_alignment.py`. Test fold, 2,198 recordings.
+
+**Result 1: where the cuts fall (R peak).**
+
+| Model | Samples per cut | Near | Near, even | Near, random | Reached | Reached, even | Reached, random |
+|---|---|---|---|---|---|---|---|
+| H-Net, target 4 | 3.9 | 25.3% | 13.3% | 13.3% | 100.0% | 100.0% | 94.7% |
+| H-Net, target 8 | 7.4 | 27.2% | 13.5% | 13.5% | 96.3% | 99.4% | 77.9% |
+| H-Net, target 16 | 15.7 | 55.5% | 13.7% | 13.7% | 99.3% | 64.1% | 48.9% |
+| H-Net, target 32 | 30.9 | **72.3%** | 14.1% | 14.1% | **98.2%** | 36.2% | 30.1% |
+| Fixed, every 16 | 16.1 | 13.4% | 13.4% | 13.4% | 68.3% | 68.1% | 50.8% |
+| Fixed, every 32 | 32.2 | 13.0% | 13.4% | 13.5% | 33.1% | 34.1% | 29.5% |
+| H-Net, curved, target 16 | 15.4 | 25.9% | 13.2% | 13.1% | 94.3% | 67.3% | 49.9% |
+| H-Net, curved, target 32 | 25.8 | 32.8% | 13.5% | 13.4% | 68.7% | 42.0% | 34.0% |
+
+- **With a budget of one cut every 31 samples, H-Net puts 72% of its cuts within 50 ms of an R peak and reaches 98% of all R peaks.** Cuts that ignore the signal score 14% and 36%. Nobody told the model what a heartbeat is.
+- The fixed-cut models score exactly what evenly spaced cuts score, as they must. That is a check on the measure.
+- The fewer cuts the model is allowed, the more of them go to the beats. At a target of 4 or 8 it has cuts to spare and spends them elsewhere too.
+- The alignment is there almost from the start of training. On the 64 validation recordings saved at every evaluation, the target-32 model is at 59% near and 93% reached by step 200, and stays between 60% and 71% near for the rest of training.
+- **Which part of the beat.** Against the start of the QRS the target-32 model scores 17.8% near and 32.0% reached, no better than even cuts. So the cuts sit at the spike or just after it, not before it. The model reads left to right and cannot know a beat is coming until it has begun.
+- **The encoding matters.** On the curved scale the cuts still lean towards the beats but far less (32.8% near and 68.7% reached at target 32). That scale has very fine steps near zero, so small wiggles of the baseline look like changes of content.
+
+**Result 2: prediction, bits per sample on the test fold.**
+
+| Chunk length | H-Net, learned cuts | Fixed cuts |
+|---|---|---|
+| 4 | 1.949 | 1.936 |
+| 8 | 1.960 | 1.939 |
+| 16 | 1.960 | 1.956 |
+| 32 | 1.961 | 1.964 |
+
+Plain, small: 1.997. Plain, H-Net's size: 2.001. On the curved encoding: H-Net 3.589 (target 16) and 3.559 (target 32), plain at H-Net's size 3.676.
+
+- **Chunking helps prediction a little, and the size of the model is not the reason.** Every chunked model beats both plain models by 0.04 to 0.06 bits, and the plain model at H-Net's size is no better than the small one.
+- **Learned cuts do not predict better than fixed cuts.** At 4 and 8 the fixed cuts are slightly ahead; at 16 and 32 the two are level. With one run per model, differences of a few thousandths of a bit mean nothing.
+- Losses on the curved encoding are a different scale and compare only with each other. The same pattern holds there: H-Net ahead of plain.
+
+**What this adds up to, so far.** Of the four outcomes written down before any code: the cuts fall on heartbeats, and that does not improve prediction of the signal over cutting evenly. Whether it helps recognise conditions is the diagnosis probe, not yet run.
+
+**Limits.** One run per model, so no measure of run-to-run variation. One lead. The beat marks come from a program. The plain models may have been stopped early by the stopping rule (the small one stopped at step 7,200 with 2.013 on validation; the night before, run longer, it reached 2.001).
+
+**Errors and dead ends.**
+
+- Thirteen jobs on one card ran at about 0.32 seconds per step each, five times slower than one alone, and the first 200 steps took nearly ten minutes while every job compiled its GPU code at once. The batch took 47 minutes; the estimate was 50 to 60.
+- The pod created before the SSH key was saved (`hissing_pink_koala`) refused the key again after being resumed, and needed the same fix through the relay.
+- The machine stopping itself worked: it stopped 40 seconds after the results were copied off.
+
+**Cost.** One H200 at $5.29 an hour for about 62 minutes: about $5.50. Total so far across three sessions: about $16.40.
+
 ## 2026-11-26, evening · H-Net trains on ECG, and its cuts lean towards the heartbeats
 
 **What was built.** `train_hnet.py`, a training loop around the released H-Net model code (issue #8). It is `baseline.py` with three differences: the model is a small one-stage H-Net (11.5 million parameters), a second loss term steers how often the model cuts (weight 0.03, as in the paper), and the cuts made on 64 validation recordings are saved at every evaluation. Also `show_cuts.py`, which draws those cuts on the recordings next to the R peaks, and the main notebook, `ecg_learned_tokens.ipynb`.

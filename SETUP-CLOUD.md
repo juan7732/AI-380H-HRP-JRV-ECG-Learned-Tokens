@@ -113,8 +113,24 @@ The plain baseline (`baseline.py`, unchanged) trains at 0.10 seconds per step on
 |---|---|---|---|
 | Nov 26 | Build, forward pass, baseline timing (H200, $5.29 an hour) | 1:47 AM to 2:31 AM, 44 minutes | about $3.90 |
 | Nov 26 | H-Net smoke run, four chunk targets to 12,000 steps, plain baseline to 12,000 (H100, $4.39 an hour) | 6:23 PM to 7:58 PM, 1 hour 35 minutes, about 35 of them idle | about $7.00 |
+| Nov 26 | Stage 1 batch: 13 runs side by side (H200, $5.29 an hour) | about 10:00 PM to 11:01 PM, 62 minutes | about $5.50 |
 
 Amounts are worked out from the times and are to be checked against the RunPod bill.
+
+## Third session, Nov 26 night: the batch, and the machine stopping itself
+
+- `run_batch.sh` launches every run in the background, waits for all of them, and writes `runs/BATCH-DONE`. Wait for that file. Do not wait by looking for running programs by name: a command that searches for a name finds itself.
+- The machine can stop itself. The stop tool is installed, and its credentials are in `/etc/rp_environment`:
+
+  ```sh
+  source /etc/rp_environment
+  runpodctl stop pod "$RUNPOD_POD_ID"
+  ```
+
+  It prints a warning about a missing config file and then stops the pod. `run_batch.sh` does this 15 minutes after the last run ends, as a backstop; copy the results off before then.
+- Thirteen small runs on one card each ran at about 0.32 seconds per step, against 0.066 for one alone. Total work done per minute still went up, but not thirteen-fold.
+- A stopped pod can be resumed if its own host has a free card. `hissing_pink_koala` resumed at the third session after failing at the second.
+- `hissing_pink_koala` was created before the SSH key was saved in the account, so it rebuilds a key file without the key at every start. Fix each time through the relay address (see "What went wrong"). Pods created after the key was saved do not need this.
 
 ## Second session, Nov 26 evening: what changed
 
