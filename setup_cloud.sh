@@ -19,7 +19,9 @@ git -C hnet checkout 3673fe1217ebeb0d1438c7c71d58d32bdd190ec2
 source venv/bin/activate
 
 # 3. Plain Python packages: the H-Net ones, then the ones ecg_data.py and baseline.py use.
-pip install ninja einops optree regex omegaconf
+#    transformers is pinned to a mid-2025 version: mamba_ssm imports names from it that
+#    version 5 removed (ImportError: GreedySearchDecoderOnlyOutput).
+pip install ninja einops optree regex omegaconf "transformers==4.53.2"
 pip install pandas wfdb matplotlib
 
 # 4. The three compiled packages, at the versions the H-Net code pins.

@@ -18,9 +18,17 @@ Facts confirmed from the code repository on Nov 25, 2026:
 
 Limits the authors state, from the summary: training may be up to about twice as slow as a plain model, and stability at larger scale has not been studied.
 
+Read in the code on Nov 26, 2026 (`hnet/modules/dc.py`, `hnet/models/hnet.py`, `hnet/utils/train.py`):
+
+- The chunking step compares each position with the one before it. The more the two differ, the higher the probability of a cut there. A cut is made where that probability is above one half. The first position is always a cut.
+- The model returns, for every position, the cut probability and the yes or no decision, alongside its predictions.
+- The loss term that controls how often the model cuts takes a target number of positions per chunk. The paper gives it a weight of 0.03 in all experiments (section 2.2.3). **[read]** for that section.
+
 ## In this project
 
 The model under test, trained from scratch on ECG. The released checkpoints are for text and code and are not used. A training loop has to be written around the released model code.
+
+First run, Nov 26, 2026: a small one-stage H-Net (2 Mamba layers, the chunking step, 4 Transformer layers on the chunks, 2 Mamba layers; 11.5 million parameters; vocabulary of 256 levels) ran one forward and one backward pass on encoded ECG on a rented GPU. Untrained, it cut one recording into 377 pieces. See `SETUP-CLOUD.md`. The sizes are a first guess, not a decision.
 
 ## Not to be confused with
 

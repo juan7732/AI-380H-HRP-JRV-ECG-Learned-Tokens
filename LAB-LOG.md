@@ -2,6 +2,48 @@
 
 Dated record of what was tried, what failed and what changed. Newest first.
 
+## 2026-11-26, evening · H-Net trains on ECG, and its cuts lean towards the heartbeats
+
+**What was built.** `train_hnet.py`, a training loop around the released H-Net model code (issue #8). It is `baseline.py` with three differences: the model is a small one-stage H-Net (11.5 million parameters), a second loss term steers how often the model cuts (weight 0.03, as in the paper), and the cuts made on 64 validation recordings are saved at every evaluation. Also `show_cuts.py`, which draws those cuts on the recordings next to the R peaks, and the main notebook, `ecg_learned_tokens.ipynb`.
+
+**Smoke run (issue #9).** 400 steps, target of 8 samples per chunk.
+
+| Step | Validation, bits per sample | Ratio loss | Average chunk length |
+|---|---|---|---|
+| untrained | 8.08 | 1.36 | 2.6 |
+| 200 | 2.420 | 1.013 | 8.39 |
+| 400 | 2.256 | 1.006 | 8.02 |
+
+The loss fell, nothing diverged, and the chunk length went to its target. The open question from the start of the project, whether H-Net trains at all on a signal, is answered for this size: it does, with no changes to the model code.
+
+**Four runs side by side**, targets of 4, 8, 16 and 32 samples per chunk, 2,400 steps each, nine minutes on one H100.
+
+| Target chunk | Validation, bits per sample | Chunk length reached | Cuts within 5 samples of an R peak | R peaks with a cut within 5 samples |
+|---|---|---|---|---|
+| 4 | 2.007 | 3.91 | 24.8% | 100.0% |
+| 8 | 1.995 | 7.73 | 32.1% | 99.5% |
+| 16 | 2.016 | 14.28 | 51.4% | 99.6% |
+| 32 | 2.016 | 30.03 | 51.1% | 77.5% |
+
+The last two columns are a rough first count on 64 validation recordings, not the project's final measure.
+
+- 14.0% of all samples lie within 5 samples of an R peak. Cuts spread evenly would score 14.0% in the third column. All four models score above it, and the two that cut least score highest.
+- The fourth column needs care. With a cut every 4 or 8 samples, almost every R peak has a cut nearby whatever the model does. Only at a target of 32 does it mean something: even cuts every 29 samples would reach about 38% of R peaks, and the model reaches 77.5%.
+- The cuts are not evenly spaced. They come in bursts with long gaps between, and the number per recording varies several-fold.
+- In the pictures (`figures/cuts-hnet-c32-step-002400.png`), the model with the fewest cuts puts a group of them at most beats of a normal recording and of one with atrial fibrillation.
+
+**Not a fair comparison yet.** The plain baseline reached 2.134 bits at the same number of steps, and all four H-Nets are near 2.00. But the H-Net has more than twice the parameters, different layers on the outside (Mamba), and a higher learning rate there. A plain model of matching size is still to be trained.
+
+**Something to explain.** The loss is almost the same whether the model keeps one position in 4 or one in 32 for its inner layers. Either the inner layers add little on ten-second recordings, or the outer layers do most of the predicting. A model with only the outer layers would tell which.
+
+**Errors and dead ends.**
+
+- The stopped machine could not be started again: its host had no free GPU. The provider's automatic migration also failed ("no instances available"). A new machine in the same data center, an H100 this time, attached the same volume and the environment worked without rebuilding. This is what the volume was for.
+- Progress lines did not show while the first four runs trained. The command that adds a prefix to each line held them back until the end. Fixed for later runs.
+- The notebook could not be run with the usual tools, which are not installed; a small helper ran its cells.
+
+**Running now.** The four H-Nets continued to 12,000 steps and a plain baseline for the same length, to see where each levels off and whether the cuts change with more training.
+
 ## 2026-11-26 · First code: data, encoding, beat positions, and a plain baseline that trains
 
 **Goal of the session.** Get a thin slice running before polishing anything: the data as bytes, the positions of the heartbeats, and a plain model whose loss falls. The cloud half (H-Net itself) follows.
@@ -35,14 +77,32 @@ Dated record of what was tried, what failed and what changed. Newest first.
 - Resuming works: stopped at step 2,000, loaded the checkpoint, measured the same validation loss (2.1634) and continued.
 - Speed on the laptop: about 1.2 seconds per step with 64 recordings per step. 17,418 training recordings is 272 steps per pass over the data, so 2,400 steps is about 9 passes.
 
+**The rented GPU (issues #1 and #2).** The author chose RunPod. The H-Net code now runs there: one forward and one backward pass of a small H-Net (11.5 million parameters) on 8 encoded recordings. Every command and version is in `SETUP-CLOUD.md`, and `setup_cloud.sh` rebuilds the environment.
+
+- Untrained, the model predicts at 8.08 bits per sample, which is blind guessing, and cuts recording 0 into 377 pieces of 2.6 samples on average. These cuts mean nothing yet. What matters is that the chunking step reports where it cut, one yes or no per sample, which is what the boundary measure needs.
+- The plain baseline runs at 0.10 seconds per step on the rented card, 12 times the laptop, and gives the same loss at the same step (3.018 at step 200 on both).
+- Building took 27 minutes, nearly all compiling. It is saved on a network volume and does not have to be repeated.
+- The machine was on for 44 minutes: about $3.90.
+
+How the choice of card went, since it did not go as planned:
+
+1. Plan: one H100 at $2.89 an hour. That version was not on offer. The other H100 version was, at $4.39.
+2. The session recommended a cheaper A100. The author kept the H100.
+3. A network volume was added so that a stop would not erase the environment. A volume fixes the data center. The session picked one whose H100 badge said "Low"; once the volume was attached, the H100 there was out of capacity.
+4. The author took the H200 in that data center, at $5.29 an hour.
+
+Lesson: the availability shown for a card is summed over all data centers. Check it inside the data center before making the volume.
+
 **Errors and dead ends.**
 
+- The rented machine refused the laptop's SSH key. It had started before the key was saved in the account, and its key file held the word "null". Fixed by writing the key in through the provider's relay.
+- The first import of the H-Net code failed: a 2025 dependency (`mamba_ssm`) asks the `transformers` package for names its newest version has removed. Fixed by installing a 2025 version of `transformers`.
 - The first count of R peaks was zero for every recording. The code looked for the label `R` and the files say `R peak`.
 - "The same as the previous sample" cannot be scored as written: a predictor that says only "the same" is infinitely wrong the first time the signal moves. It was scored as the previous level plus how much the signal usually moves.
 - The baseline is slower on the laptop than hoped. Attention over 999 positions is the cost.
 - The search tool on this machine silently returned nothing on the text of the H-Net paper; the system one worked.
 
-**Not known yet.** Whether the H-Net code builds and runs on the rented machine. How low the baseline goes with longer training. Whether 1/64 mV steps make the model spend its effort on noise in the last digit.
+**Not known yet.** Whether H-Net trains stably on this signal: only one untrained pass has run. How low the baseline goes with longer training. Whether 1/64 mV steps make the model spend its effort on noise in the last digit. Whether the saved compiled packages install cleanly on a different machine.
 
 ## 2026-11-25 · A new topic, and how the project got here
 

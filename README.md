@@ -12,4 +12,16 @@ Models that read sequences usually need a hand-made tokenizer that cuts the inpu
 - `LAB-LOG.md`: dated record of what was tried, what failed and what changed, including how the project got here.
 - `ai-usage.md`: what AI tools were used for, with model and version.
 
-Status: Nov 25, 2026. Topic chosen, repository set up. No code and no training yet.
+Code so far:
+
+- `download_data.sh`: fetches the public datasets into `data/`.
+- `ecg_data.py`: turns lead II of every recording into bytes, and reads the heartbeat positions.
+- `baseline.py`: the plain model with no chunking, trained to predict the next sample.
+- `hnet_forward.py`, `setup_cloud.sh`, `SETUP-CLOUD.md`: the H-Net code running on a rented GPU.
+- `train_hnet.py`: trains H-Net on the encoded ECG and saves where it cuts.
+- `ecg_learned_tokens.ipynb`: the main notebook. Section 1 looks at the data and why the encoding was chosen; section 2 shows what the baseline predicts and what the loss number means.
+- `figures/`: check figures made by the scripts above.
+
+To rebuild the data: `./download_data.sh ptb-xl ptb-xl-plus && uv run python ecg_data.py --figures`.
+
+Status: Nov 26, 2026. The data is encoded, the plain baseline trains, and the H-Net code runs a forward and backward pass on a rented GPU. H-Net has not been trained yet.
