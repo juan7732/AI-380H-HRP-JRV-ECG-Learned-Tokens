@@ -1,7 +1,7 @@
 """H-Net on encoded ECG: the model that learns where to cut. Needs an NVIDIA GPU (see SETUP-CLOUD.md).
 
-    python train_hnet.py --name hnet-c16 --chunk 16 --steps 12000 --patience 6     learned cuts
-    python train_hnet.py --name fixed-c16 --chunk 16 --cuts fixed --steps 12000 --patience 6    a cut every 16 samples
+    python train_hnet.py --name hnet-c16-s1 --chunk 16 --seed 1 --steps 12000 --patience 6     learned cuts
+    python train_hnet.py --name fixed-c16-s1 --chunk 16 --cuts fixed --seed 1 --steps 12000 --patience 6    a cut every 16 samples
     python train_hnet.py --name hnet-c16 --chunk 16 --steps 14000 --resume          continue from checkpoints/hnet-c16.pt
 
 Writes checkpoints/<name>.pt (latest), checkpoints/<name>-best.pt (best on validation), runs/<name>.csv,
@@ -27,9 +27,8 @@ from hnet.models.mixer_seq import HNetForCausalLM
 from hnet.modules.dc import RoutingModuleOutput
 from hnet.utils.train import group_params, load_balancing_loss
 
-from ecg_data import TEST_FOLD, TRAIN_FOLDS, VAL_FOLD, load_encoded
+from ecg_data import ENCODINGS, LEVELS, TEST_FOLD, TRAIN_FOLDS, VAL_FOLD, load_encoded
 
-LEVELS = 256
 BATCH = 64
 LEARNING_RATE = 5e-4
 LR_MULTIPLIERS = [2.0, 1.0]  # the outer layers (on samples) learn faster than the inner ones (on chunks), as in the paper
@@ -61,18 +60,18 @@ class FixedCuts(torch.nn.Module):
         )
 
 
-def build_model(cuts, chunk):
+def build_model(cuts, chunk, levels=LEVELS):
     """A small H-Net with one stage of chunking.
 
     On every sample: 2 Mamba layers, then the chunking step decides where to cut.
     On the chunks:   4 Transformer layers, at width 384.
-    Back on samples: 2 Mamba layers, then a score for each of the 256 levels.
+    Back on samples: 2 Mamba layers, then a score for each level of the encoding.
     """
     config = HNetConfig(
         arch_layout=["m2", ["T4"], "m2"],
         d_model=[256, 384],
         d_intermediate=[0, 1536],
-        vocab_size=LEVELS,
+        vocab_size=levels,  # sets two things only: the rows of the lookup table for the input, and the scores at the output
         ssm_cfg=SSMConfig(chunk_size=256, d_conv=4, d_state=64, expand=2),
         attn_cfg=AttnConfig(num_heads=[4, 6], rotary_emb_dim=[32, 32], window_size=[1023, -1]),
     )
@@ -94,7 +93,7 @@ def run_model(model, batch, chunk):
     with torch.autocast("cuda", dtype=torch.bfloat16):
         output = model(inputs, mask=everything_is_real)
     router = output.bpred_output[0]
-    prediction = F.cross_entropy(output.logits.float().reshape(-1, LEVELS), targets.reshape(-1)) / math.log(2)
+    prediction = F.cross_entropy(output.logits.float().reshape(-1, output.logits.shape[-1]), targets.reshape(-1)) / math.log(2)
     ratio = load_balancing_loss(router, N=chunk)
     return prediction, ratio, router.boundary_mask
 
@@ -119,7 +118,8 @@ def main():
     parser.add_argument("--name", required=True, help="name of the run, used for its files")
     parser.add_argument("--chunk", type=float, required=True, help="target number of samples per chunk")
     parser.add_argument("--cuts", default="learned", choices=["learned", "fixed"], help="learned: H-Net chooses. fixed: one every --chunk samples")
-    parser.add_argument("--encoding", default="straight", choices=["straight", "curved"])
+    parser.add_argument("--encoding", default="1024", choices=list(ENCODINGS))
+    parser.add_argument("--seed", type=int, default=0, help="sets the starting weights and the order of the batches")
     parser.add_argument("--steps", type=int, default=400, help="train until this step")
     parser.add_argument("--patience", type=int, default=0, help="stop after this many evaluations without a better validation loss (0: never)")
     parser.add_argument("--resume", action="store_true", help="continue from the saved checkpoint")
@@ -132,7 +132,8 @@ def main():
     val = torch.from_numpy(levels[fold == VAL_FOLD]).to(DEVICE)
     test = torch.from_numpy(levels[fold == TEST_FOLD]).to(DEVICE)
 
-    model = build_model(args.cuts, args.chunk)
+    torch.manual_seed(args.seed)  # the starting weights are drawn here
+    model = build_model(args.cuts, args.chunk, ENCODINGS[args.encoding][0])
     optimizer = torch.optim.AdamW(group_params(model), lr=LEARNING_RATE)
     step, history, saved_cuts = 0, [], {"ecg_id": ecg_id[fold == VAL_FOLD][:KEEP_CUTS_FOR]}
     if args.resume:
@@ -142,10 +143,10 @@ def main():
         step, history = saved["step"], saved["history"]
         saved_cuts = dict(np.load(cuts_file))
         print(f"resumed at step {step}: validation now {evaluate(model, val, args.chunk)[0]:.4f}, when saved {history[-1]['val_bits']:.4f}")
-    print(f"{sum(p.numel() for p in model.parameters()):,} parameters; {args.cuts} cuts, target chunk {args.chunk}; {args.encoding} encoding; "
+    print(f"{sum(p.numel() for p in model.parameters()):,} parameters; {args.cuts} cuts, target chunk {args.chunk}; encoding {args.encoding}, seed {args.seed}; "
           f"{len(train)} training and {len(val)} validation recordings", flush=True)
 
-    torch.manual_seed(step)
+    torch.manual_seed(args.seed * 1_000_000 + step)  # the order of the batches. A resumed run draws different batches from the ones already seen
     recent, started = [], time.time()
     while step < args.steps:
         for group in optimizer.param_groups:
@@ -171,7 +172,7 @@ def main():
             print("step {step:>6}  train {train_bits:.4f}  validation {val_bits:.4f}  ratio loss {ratio_loss:.3f}  "
                   "chunk length {val_chunk:.2f}  {seconds_per_step:.3f} s/step".format(**history[-1]), flush=True)
             checkpoint.parent.mkdir(exist_ok=True)
-            state = {"model": model.state_dict(), "optimizer": optimizer.state_dict(), "step": step, "history": history, "chunk": args.chunk}
+            state = {"model": model.state_dict(), "optimizer": optimizer.state_dict(), "step": step, "history": history, "chunk": args.chunk, "settings": vars(args)}
             torch.save(state, checkpoint)
             best = min(history, key=lambda row: row["val_bits"])
             if best["step"] == step or not best_checkpoint.exists():

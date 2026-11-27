@@ -1,4 +1,4 @@
-"""ECG data for the project: lead II of PTB-XL at 100 samples per second, one byte per sample.
+"""ECG data for the project: lead II of PTB-XL at 100 samples per second, each sample one of 1,024 levels.
 
     ./download_data.sh ptb-xl ptb-xl-plus      fetch the datasets (once)
     uv run python ecg_data.py                  build data/encoded/
@@ -20,11 +20,19 @@ PTBXL = Path("data/ptb-xl/ptb-xl-a-large-publicly-available-electrocardiography-
 FIDUCIALS = Path("data/ptb-xl-plus/ptb-xl-a-comprehensive-electrocardiographic-feature-dataset-1.0.1/fiducial_points/ecgdeli")
 OUT = Path("data/encoded")
 
-# The encoding (issue #4).
+# The encoding (issue #4). Since Nov 27, 2026 it has 1,024 levels; the first runs (Nov 26) used 256.
 LEAD = "II"
-RATE = 100          # samples per second
-STEP_MV = 1 / 64    # one level is 1/64 of a millivolt (15.625 microvolts)
-ZERO_LEVEL = 128    # the level that means 0 mV
+RATE = 100                 # samples per second
+STEP_MV = 1 / 64           # one level is 1/64 of a millivolt (15.625 microvolts)
+LEVELS = 1024              # how many levels the main encoding has: -8 mV to +7.984 mV
+ZERO_LEVEL = LEVELS // 2   # the level that means 0 mV
+
+# Every encoding a model was trained on: its name, how many levels it has, and the file build() saves it in.
+ENCODINGS = {
+    "1024": (1024, "lead2_100hz_1024.npz"),     # the main one
+    "256": (256, "lead2_100hz.npz"),            # the Nov 26 results: same step, -2 mV to +1.984 mV
+    "curved": (256, "lead2_100hz_curved.npz"),  # the curved scale tried on Nov 26
+}
 
 # The split recommended by the dataset paper (Wagner et al. 2020).
 TRAIN_FOLDS = [1, 2, 3, 4, 5, 6, 7, 8]
@@ -32,15 +40,18 @@ VAL_FOLD = 9
 TEST_FOLD = 10
 
 
-def encode(mv):
-    """Millivolts to levels 0..255. Level 0 is -2 mV, level 255 is +1.984 mV; anything beyond is clipped."""
-    levels = np.round(np.asarray(mv) / STEP_MV) + ZERO_LEVEL
-    return np.clip(levels, 0, 255).astype(np.uint8)
+def encode(mv, levels=LEVELS):
+    """Millivolts to whole numbers from 0 to levels - 1. The middle level is 0 mV; anything beyond the ends is clipped.
+
+    The step is the same whatever the number of levels, so more levels means a wider range, not finer steps.
+    """
+    codes = np.round(np.asarray(mv) / STEP_MV) + levels // 2
+    return np.clip(codes, 0, levels - 1).astype(np.uint8 if levels <= 256 else np.int16)  # 1,024 levels do not fit in one byte
 
 
-def decode(levels):
-    """Levels 0..255 back to millivolts."""
-    return (np.asarray(levels).astype(np.float32) - ZERO_LEVEL) * STEP_MV
+def decode(codes, levels=LEVELS):
+    """Levels back to millivolts."""
+    return (np.asarray(codes).astype(np.float32) - levels // 2) * STEP_MV
 
 
 # A second encoding, tried as an experiment next to the first: a curved scale (mu-law, as used for audio).
@@ -88,35 +99,38 @@ def fiducial_points(ecg_id):
 
 
 def build():
-    """Encode every recording and collect its marks. Writes two files into data/encoded/."""
+    """Encode every recording in each encoding and collect its marks. Writes four files into data/encoded/."""
     table = pd.read_csv(PTBXL / "ptbxl_database.csv")
     signals = load_signals(table)
-    levels = encode(signals)
+    ids = {"ecg_id": table.ecg_id.to_numpy(), "fold": table.strat_fold.to_numpy()}
 
     OUT.mkdir(parents=True, exist_ok=True)
-    np.savez(OUT / "lead2_100hz.npz", levels=levels, ecg_id=table.ecg_id.to_numpy(), fold=table.strat_fold.to_numpy())
-    np.savez(OUT / "lead2_100hz_curved.npz", levels=encode_curved(signals), ecg_id=table.ecg_id.to_numpy(), fold=table.strat_fold.to_numpy())
+    np.savez(OUT / ENCODINGS["1024"][1], levels=encode(signals, 1024), **ids)
+    np.savez(OUT / ENCODINGS["256"][1], levels=encode(signals, 256), **ids)
+    np.savez(OUT / ENCODINGS["curved"][1], levels=encode_curved(signals), **ids)
     points = {int(ecg_id): fiducial_points(int(ecg_id)) for ecg_id in table.ecg_id}
     (OUT / "fiducial_points.json").write_text(json.dumps(points))
 
-    error = np.abs(decode(levels) - signals)
-    clipped = (signals < decode(0)) | (signals > decode(255))
     without_marks = [ecg_id for ecg_id, p in points.items() if "R peak" not in p]
     print(f"recordings {len(table)}, patients {table.patient_id.nunique()}")
     print(f"train {table.strat_fold.isin(TRAIN_FOLDS).sum()}, validation {(table.strat_fold == VAL_FOLD).sum()}, test {(table.strat_fold == TEST_FOLD).sum()}")
-    print(f"round trip, all samples:       average error {error.mean() * 1000:.2f} uV, worst {error.max():.3f} mV")
-    print(f"round trip, unclipped samples: average error {error[~clipped].mean() * 1000:.2f} uV, worst {error[~clipped].max() * 1000:.2f} uV")
-    print(f"clipped: {clipped.mean() * 100:.4f}% of samples, in {clipped.any(axis=1).sum()} recordings")
+    for levels in [1024, 256]:
+        error = np.abs(decode(encode(signals, levels), levels) - signals)
+        clipped = (signals < decode(0, levels)) | (signals > decode(levels - 1, levels))
+        print(f"{levels} levels, {decode(0, levels):.0f} to {decode(levels - 1, levels):.3f} mV:")
+        print(f"  round trip, all samples:       average error {error.mean() * 1000:.2f} uV, worst {error.max():.3f} mV")
+        print(f"  round trip, unclipped samples: average error {error[~clipped].mean() * 1000:.2f} uV, worst {error[~clipped].max() * 1000:.2f} uV")
+        print(f"  clipped: {clipped.mean() * 100:.4f}% of samples ({clipped.sum()}), in {clipped.any(axis=1).sum()} recordings")
     print(f"R peaks: {sum(len(p.get('R peak', [])) for p in points.values())} in all; recordings without marks: {without_marks}")
     return table, signals
 
 
-def load_encoded(encoding="straight"):
-    """What build() saved: levels (recordings, 1000) uint8, ecg_id, fold, and the marks keyed by ecg_id.
+def load_encoded(encoding="1024"):
+    """What build() saved: levels (recordings, 1000), ecg_id, fold, and the marks keyed by ecg_id.
 
-    encoding is "straight" (the project's main encoding) or "curved" (the experiment).
+    encoding is one of the names in ENCODINGS: "1024" (the main one), "256" (the Nov 26 results) or "curved".
     """
-    saved = np.load(OUT / ("lead2_100hz.npz" if encoding == "straight" else "lead2_100hz_curved.npz"))
+    saved = np.load(OUT / ENCODINGS[encoding][1])
     points = {int(ecg_id): p for ecg_id, p in json.loads((OUT / "fiducial_points.json").read_text()).items()}
     return saved["levels"], saved["ecg_id"], saved["fold"], points
 
@@ -141,7 +155,7 @@ def draw_round_trip(table, signals):
     import matplotlib.pyplot as plt
 
     seconds = np.arange(10 * RATE) / RATE
-    clipped = ((signals < decode(0)) | (signals > decode(255))).sum(axis=1)
+    clipped = ((signals < decode(0)) | (signals > decode(LEVELS - 1))).sum(axis=1)
     rows = [0, int(clipped.argmax())]
     notes = ["an ordinary recording", f"the most clipped recording ({clipped.max()} of 1,000 samples outside the range)"]
     fig, axes = plt.subplots(4, 1, figsize=(12, 9.5), height_ratios=[3, 1.2, 3, 1.2])

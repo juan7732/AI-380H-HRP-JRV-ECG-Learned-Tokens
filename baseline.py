@@ -2,10 +2,11 @@
 
     uv run python baseline.py --steps 2000                          the small model, from scratch
     uv run python baseline.py --steps 3000 --resume                 continue from checkpoints/baseline.pt
-    python baseline.py --name plain-wide --width 384 --steps 12000 --patience 6    the size that matches H-Net
+    python baseline.py --name plain-wide-s1 --width 384 --seed 1 --steps 20000 --patience 6    the size that matches H-Net
 
 Run ecg_data.py first. The loss is reported in bits per sample: how many bits the model
-needs, on average, to say what the next sample is. Guessing among 256 levels blindly costs 8.
+needs, on average, to say what the next sample is. Guessing among 1,024 levels blindly costs 10
+(among the 256 levels of the Nov 26 runs, --encoding 256, it costs 8).
 
 Writes checkpoints/<name>.pt (the latest), checkpoints/<name>-best.pt (the best on validation) and runs/<name>.csv.
 """
@@ -21,9 +22,8 @@ import torch
 import torch.nn as nn
 import torch.nn.functional as F
 
-from ecg_data import TEST_FOLD, TRAIN_FOLDS, VAL_FOLD, load_encoded
+from ecg_data import ENCODINGS, LEVELS, TEST_FOLD, TRAIN_FOLDS, VAL_FOLD, load_encoded
 
-LEVELS = 256        # vocabulary: one entry per level of the encoding
 LENGTH = 1000       # samples per recording
 WIDTH = 256         # size of the vector that represents one sample inside the model
 LAYERS = 6
@@ -55,13 +55,13 @@ class Block(nn.Module):
 
 
 class PlainModel(nn.Module):
-    def __init__(self, width=WIDTH, layers=LAYERS):
+    def __init__(self, width=WIDTH, layers=LAYERS, levels=LEVELS):
         super().__init__()
-        self.level_vectors = nn.Embedding(LEVELS, width)      # what each level looks like to the model
+        self.level_vectors = nn.Embedding(levels, width)      # what each level looks like to the model: one row per level
         self.position_vectors = nn.Embedding(LENGTH, width)   # where in the recording a sample is
         self.blocks = nn.ModuleList([Block(width) for _ in range(layers)])
         self.norm = nn.LayerNorm(width)
-        self.to_scores = nn.Linear(width, LEVELS)             # one score per possible next level
+        self.to_scores = nn.Linear(width, levels)             # one score per possible next level
 
     def forward(self, levels):
         positions = torch.arange(levels.shape[1], device=levels.device)
@@ -76,7 +76,7 @@ def loss_in_bits(model, batch):
     on_nvidia = batch.device.type == "cuda"
     with torch.autocast("cuda", dtype=torch.bfloat16, enabled=on_nvidia):  # faster arithmetic on the rented card, as H-Net uses
         scores = model(batch[:, :-1])
-    return F.cross_entropy(scores.float().reshape(-1, LEVELS), batch[:, 1:].reshape(-1)) / math.log(2)
+    return F.cross_entropy(scores.float().reshape(-1, scores.shape[-1]), batch[:, 1:].reshape(-1)) / math.log(2)
 
 
 @torch.no_grad()
@@ -91,25 +91,25 @@ def evaluate(model, levels):
     return total / len(levels)
 
 
-def trivial_predictors(train, val):
+def trivial_predictors(train, val, levels=LEVELS):
     """Bits per sample on validation for predictors that need no neural network. Counted on the training folds."""
     before, after = train[:, :-1].ravel().astype(int), train[:, 1:].ravel().astype(int)
     val_before, val_after = val[:, :-1].ravel().astype(int), val[:, 1:].ravel().astype(int)
 
     # 1. Overall frequency: ignore everything and predict each level as often as it occurs.
-    frequency = np.bincount(after, minlength=LEVELS) + 1.0
+    frequency = np.bincount(after, minlength=levels) + 1.0
     frequency /= frequency.sum()
 
     # 2. Same as the previous sample. Saying only "the same" would be infinitely wrong at the first
     #    change, so the fair version is: the previous level plus how much the signal usually moves.
-    change = np.bincount(after - before + 255, minlength=511) + 1.0
-    level = np.arange(LEVELS)
-    previous = change[level[None, :] - level[:, None] + 255]  # previous[before, after]
+    change = np.bincount(after - before + levels - 1, minlength=2 * levels - 1) + 1.0
+    level = np.arange(levels)
+    previous = change[level[None, :] - level[:, None] + levels - 1]  # previous[before, after]
     previous /= previous.sum(axis=1, keepdims=True)
 
     # 3. A table for every pair: how often each level follows each level. The best any predictor
     #    can do when it sees only one sample back.
-    pairs = np.bincount(before * LEVELS + after, minlength=LEVELS * LEVELS).reshape(LEVELS, LEVELS) + 1.0
+    pairs = np.bincount(before * levels + after, minlength=levels * levels).reshape(levels, levels) + 1.0
     pairs /= pairs.sum(axis=1, keepdims=True)
 
     return {
@@ -150,7 +150,8 @@ def main():
     parser.add_argument("--name", default="baseline", help="name of the run, used for its files")
     parser.add_argument("--width", type=int, default=WIDTH)
     parser.add_argument("--layers", type=int, default=LAYERS)
-    parser.add_argument("--encoding", default="straight", choices=["straight", "curved"])
+    parser.add_argument("--encoding", default="1024", choices=list(ENCODINGS))
+    parser.add_argument("--seed", type=int, default=0, help="sets the starting weights and the order of the batches")
     parser.add_argument("--steps", type=int, default=2000, help="train until this step")
     parser.add_argument("--patience", type=int, default=0, help="stop after this many evaluations without a better validation loss (0: never)")
     parser.add_argument("--resume", action="store_true", help="continue from the saved checkpoint")
@@ -159,14 +160,16 @@ def main():
 
     device = "mps" if torch.backends.mps.is_available() else "cuda" if torch.cuda.is_available() else "cpu"
     levels, _, fold, _ = load_encoded(args.encoding)
-    trivial = trivial_predictors(levels[np.isin(fold, TRAIN_FOLDS)], levels[fold == VAL_FOLD])
+    how_many = ENCODINGS[args.encoding][0]  # how many levels this encoding has: the size of the model's vocabulary
+    trivial = trivial_predictors(levels[np.isin(fold, TRAIN_FOLDS)], levels[fold == VAL_FOLD], how_many)
     for kind, value in trivial.items():
         print(f"trivial, {kind}: {value:.3f}")
     train = torch.from_numpy(levels[np.isin(fold, TRAIN_FOLDS)]).to(device)
     val = torch.from_numpy(levels[fold == VAL_FOLD]).to(device)
     test = torch.from_numpy(levels[fold == TEST_FOLD]).to(device)
 
-    model = PlainModel(args.width, args.layers).to(device)
+    torch.manual_seed(args.seed)  # the starting weights are drawn here
+    model = PlainModel(args.width, args.layers, how_many).to(device)
     optimizer = torch.optim.AdamW(model.parameters(), lr=LEARNING_RATE)
     step, history = 0, []
     if args.resume:
@@ -175,9 +178,9 @@ def main():
         optimizer.load_state_dict(saved["optimizer"])
         step, history = saved["step"], saved["history"]
         print(f"resumed at step {step}: validation now {evaluate(model, val):.4f}, when saved {history[-1]['val_bits']:.4f}")
-    print(f"{sum(p.numel() for p in model.parameters()):,} parameters on {device}; {args.encoding} encoding; {len(train)} training and {len(val)} validation recordings", flush=True)
+    print(f"{sum(p.numel() for p in model.parameters()):,} parameters on {device}; encoding {args.encoding}, seed {args.seed}; {len(train)} training and {len(val)} validation recordings", flush=True)
 
-    torch.manual_seed(step)  # a resumed run draws different batches from the ones already seen
+    torch.manual_seed(args.seed * 1_000_000 + step)  # the order of the batches. A resumed run draws different batches from the ones already seen
     recent, started = [], time.time()
     while step < args.steps:
         for group in optimizer.param_groups:
@@ -196,7 +199,7 @@ def main():
             history.append({"step": step, "train_bits": float(np.mean(recent)), "val_bits": evaluate(model, val), "seconds_per_step": seconds_per_step})
             print("step {step:>5}  train {train_bits:.4f}  validation {val_bits:.4f}  {seconds_per_step:.3f} s/step".format(**history[-1]), flush=True)
             checkpoint.parent.mkdir(exist_ok=True)
-            state = {"model": model.state_dict(), "optimizer": optimizer.state_dict(), "step": step, "history": history}
+            state = {"model": model.state_dict(), "optimizer": optimizer.state_dict(), "step": step, "history": history, "settings": vars(args)}
             torch.save(state, checkpoint)
             best = min(history, key=lambda row: row["val_bits"])
             if best["step"] == step or not best_checkpoint.exists():

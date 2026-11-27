@@ -1,0 +1,237 @@
+"""The diagnosis probe (issue #15): is what a model learned from the raw signal useful for recognising heart conditions?
+
+Two halves, because the trained models live on the rented GPU and the classifiers are fitted on the laptop.
+
+    python probe.py vectors checkpoints/*-best.pt                    on the GPU: one file of vectors per model
+    python probe.py vectors --untrained checkpoints/plain-wide-best.pt   the same network with fresh starting weights
+    uv run python probe.py score runs/probe/*.npz                   on the laptop: fit the classifiers and print the scores
+
+vectors: every recording goes through the frozen model once and becomes one vector, in up to three ways:
+
+    samples          the last layer before the output layer, averaged over the samples. Every model has this.
+    chunks           what the inner network hands back, one vector per chunk, averaged over the chunks. Chunked models only.
+    chunks_weighted  the same, with each chunk counted in proportion to its length in samples.
+
+score: for each file and each kind of vector, a logistic regression per diagnostic class.
+    Fitted on folds 1 to 8. Its one setting (C) is chosen on fold 9. The numbers reported are from fold 10.
+    The score is AUROC: take one recording that has the condition and one that does not, at random; AUROC is the
+    chance that the classifier gives the first one the higher score. 0.5 is guessing, 1.0 is perfect.
+
+Writes runs/probe/<name>.npz (vectors) and runs/probe-scores.csv, runs/probe-pairs.csv (score).
+"""
+
+import argparse
+import ast
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+
+from ecg_data import ENCODINGS, PTBXL, RATE, TEST_FOLD, TRAIN_FOLDS, VAL_FOLD, decode, load_encoded
+
+OUT = Path("runs/probe")
+CLASSES = ["NORM", "MI", "STTC", "CD", "HYP"]  # normal, heart attack, ST/T changes, conduction disturbance, hypertrophy
+C_VALUES = [0.01, 0.1, 1.0, 10.0]              # strengths of regularisation to try; smaller means a more cautious classifier
+RESAMPLES = 1000                               # how many times the test recordings are redrawn for the intervals
+
+
+# ---------------------------------------------------------------------------
+# Half 1, on the GPU: one vector per recording from a frozen model.
+
+def settings_of(path, saved):
+    """How the model in a checkpoint was built. Checkpoints from Nov 26 did not store this, so it is read from the name."""
+    if "settings" in saved:
+        return saved["settings"]
+    name = Path(path).name
+    return {"encoding": "curved" if "curved" in name else "256", "cuts": "fixed" if name.startswith("fixed") else "learned",
+            "chunk": saved.get("chunk"), "width": 384 if "wide" in name else 256, "layers": 6}
+
+
+def vectors(args):
+    import torch
+
+    device = "cuda" if torch.cuda.is_available() else "mps" if torch.backends.mps.is_available() else "cpu"
+    OUT.mkdir(parents=True, exist_ok=True)
+    for path in args.files:
+        saved = torch.load(path, map_location=device, weights_only=False)
+        settings = settings_of(path, saved)
+        levels, ecg_id, _, _ = load_encoded(settings["encoding"])
+        how_many = ENCODINGS[settings["encoding"]][0]
+        chunked = settings.get("chunk") is not None  # plain models have no chunk setting
+
+        torch.manual_seed(0)
+        if chunked:
+            from train_hnet import build_model  # needs the H-Net code, which only the rented machine has
+            model = build_model(settings["cuts"], settings["chunk"], how_many)
+        else:
+            from baseline import PlainModel
+            model = PlainModel(settings["width"], settings["layers"], how_many).to(device)
+        if not args.untrained:
+            model.load_state_dict(saved["model"])
+        model.eval()
+
+        # Neither model returns its inner vectors, so a hook keeps a copy as they pass through.
+        # A hook is a function PyTorch calls every time a layer runs, with the layer's inputs and its output.
+        kept = {}
+        if chunked:
+            output_layer, inner_network = model.lm_head, model.backbone.main_network
+            inner_network.register_forward_hook(lambda layer, inputs, output: kept.update(chunks=output[0]))
+        else:
+            output_layer = model.to_scores
+        output_layer.register_forward_hook(lambda layer, inputs, output: kept.update(samples=inputs[0]))
+
+        found = {"samples": [], "chunks": [], "chunks_weighted": []}
+        with torch.no_grad():
+            for start in range(0, len(levels), 256):
+                batch = torch.from_numpy(levels[start : start + 256]).to(device).long()[:, :-1]  # 999 samples, as in training
+                if not chunked:
+                    model(batch)
+                else:
+                    with torch.autocast("cuda", dtype=torch.bfloat16):
+                        output = model(batch, mask=torch.ones_like(batch, dtype=torch.bool))
+                    cuts = output.bpred_output[0].boundary_mask  # (recordings, 999): True where a chunk starts
+                    chunks = kept["chunks"].float()              # (recordings, most chunks in the batch, 256)
+                    count = cuts.sum(dim=1)                      # chunks in each recording
+                    # A recording with fewer chunks than the longest one is padded with leftover vectors. Leave those out.
+                    real = (torch.arange(chunks.shape[1], device=device)[None, :] < count[:, None]).float()
+                    found["chunks"].append((chunks * real[:, :, None]).sum(dim=1) / count[:, None])
+                    # Length of each chunk: number the chunks along each recording, then count the samples carrying each number.
+                    which_chunk = cuts.long().cumsum(dim=1) - 1
+                    length = torch.zeros_like(real).scatter_add_(1, which_chunk, torch.ones_like(which_chunk, dtype=torch.float))
+                    found["chunks_weighted"].append((chunks * length[:, :, None]).sum(dim=1) / cuts.shape[1])
+                found["samples"].append(kept["samples"].float().mean(dim=1))
+
+        name = Path(path).name.replace("-best.pt", "").replace(".pt", "") + ("-untrained" if args.untrained else "")
+        arrays = {kind: torch.cat(rows).cpu().numpy().astype(np.float16) for kind, rows in found.items() if rows}
+        np.savez(OUT / f"{name}.npz", ecg_id=ecg_id, **arrays)
+        print(f"{name}: " + ", ".join(f"{kind} {array.shape}" for kind, array in arrays.items()), flush=True)
+
+
+# ---------------------------------------------------------------------------
+# Half 2, on the laptop: labels, classifiers, scores.
+
+def diagnostic_labels():
+    """One row per recording, one yes or no per class.
+
+    A recording has a class if any of its statements belongs to that class, whatever likelihood is written next to it
+    (a likelihood of 0 means none was recorded). This is how the dataset's own example script builds the five classes.
+    """
+    table = pd.read_csv(PTBXL / "ptbxl_database.csv", index_col="ecg_id")
+    statements = pd.read_csv(PTBXL / "scp_statements.csv", index_col=0)
+    class_of = statements[statements.diagnostic == 1].diagnostic_class.to_dict()  # 44 statements, each in one of 5 classes
+    has = [{class_of[code] for code in ast.literal_eval(codes) if code in class_of} for codes in table.scp_codes]
+    labels = pd.DataFrame([[name in found for name in CLASSES] for found in has], index=table.index, columns=CLASSES)
+    return labels, table.strat_fold
+
+
+def plain_numbers():
+    """The reference that needs no model: five numbers per recording from the beat marks and the signal."""
+    levels, ecg_id, _, points = load_encoded()
+    signal = decode(levels)
+    rows = []
+    for row, recording in enumerate(ecg_id):
+        marks = points[int(recording)]
+        peaks = np.array(marks.get("R peak", []))
+        between = np.diff(peaks) / RATE  # seconds from each beat to the next
+        starts, ends = marks.get("QRS onset", []), marks.get("QRS offset", [])
+        width = (np.array(ends) - np.array(starts)) / RATE if len(starts) == len(ends) else np.array([])  # seconds, one per beat
+        rows.append([
+            60 / between.mean() if len(between) else np.nan,       # heart rate, beats per minute
+            between.std() if len(between) else np.nan,             # how much the beat-to-beat interval varies
+            signal[row, peaks].mean() if len(peaks) else np.nan,   # height of the R peak, mV
+            width.mean() if len(width) else np.nan,                # width of the QRS, seconds
+            signal[row].std(),                                     # spread of the whole signal, mV
+        ])
+    return ecg_id, np.array(rows, dtype=np.float32)
+
+
+def fit_and_score(vectors, labels, fold):
+    """Logistic regression per class. Returns the chosen C, and the classifier's scores for the validation and test recordings."""
+    from sklearn.linear_model import LogisticRegression
+    from sklearn.metrics import roc_auc_score
+    from sklearn.preprocessing import StandardScaler
+
+    train, val, test = np.isin(fold, TRAIN_FOLDS), fold == VAL_FOLD, fold == TEST_FOLD
+    vectors = np.where(np.isnan(vectors), np.nanmean(vectors[train], axis=0), vectors)  # a missing number becomes the training average
+    vectors = StandardScaler().fit(vectors[train]).transform(vectors)                   # every column: average 0, spread 1, measured on training
+    best = None
+    for c in C_VALUES:
+        scores = np.zeros((len(vectors), len(CLASSES)))
+        for column in range(len(CLASSES)):
+            classifier = LogisticRegression(C=c, max_iter=2000).fit(vectors[train], labels[train, column])
+            scores[:, column] = classifier.predict_proba(vectors)[:, 1]
+        on_validation = np.mean([roc_auc_score(labels[val, k], scores[val, k]) for k in range(len(CLASSES))])
+        if best is None or on_validation > best[1]:
+            best = (c, on_validation, scores[test])
+    return best
+
+
+def aurocs(labels, scores, draws):
+    """AUROC per class and their average, on the test recordings and on every redraw of them. Shape: (1 + redraws, classes + 1)."""
+    from sklearn.metrics import roc_auc_score
+
+    rows = []
+    for picked in [np.arange(len(labels))] + list(draws):
+        per_class = [roc_auc_score(labels[picked, k], scores[picked, k]) for k in range(len(CLASSES))]
+        rows.append(per_class + [np.mean(per_class)])
+    return np.array(rows)
+
+
+def score(args):
+    labels, fold = diagnostic_labels()
+    labels = labels[labels.any(axis=1)]  # as the dataset's benchmark did: recordings with no diagnostic class are left out
+    fold = fold[labels.index].to_numpy()
+    print(f"{len(labels)} recordings with a diagnostic class: {np.isin(fold, TRAIN_FOLDS).sum()} to fit, {(fold == VAL_FOLD).sum()} to choose C, {(fold == TEST_FOLD).sum()} to report")
+    print("with the condition in the test fold: " + ", ".join(f"{name} {labels[name][fold == TEST_FOLD].sum()}" for name in CLASSES))
+    y = labels.to_numpy()
+    test_y = y[fold == TEST_FOLD]
+
+    # The same redraws of the test recordings are used for every model, so two models can be compared redraw by redraw.
+    rng = np.random.default_rng(0)
+    draws = [rng.integers(len(test_y), size=len(test_y)) for _ in range(RESAMPLES)]
+
+    sets = []  # (model, kind of vector, vectors in the order of labels.index)
+    ecg_id, numbers = plain_numbers()
+    sets.append(("plain numbers", "numbers", pd.DataFrame(numbers, index=ecg_id).loc[labels.index].to_numpy()))
+    if args.noise:  # a check of this script: vectors of pure noise must score 0.5
+        sets.append(("noise", "numbers", np.random.default_rng(1).normal(size=(len(labels), 256))))
+    for path in sorted(args.files):
+        saved = np.load(path)
+        for kind in ["chunks", "chunks_weighted", "samples"]:
+            if kind in saved:
+                sets.append((Path(path).stem, kind, pd.DataFrame(saved[kind].astype(np.float32), index=saved["ecg_id"]).loc[labels.index].to_numpy()))
+
+    rows, kept = [], {}
+    for model, kind, x in sets:
+        c, on_validation, test_scores = fit_and_score(x, y, fold)
+        a = aurocs(test_y, test_scores, draws)
+        kept[model, kind] = a[:, -1]  # the average AUROC on the test fold, then on each redraw
+        low, high = np.percentile(a[1:, -1], [2.5, 97.5])
+        rows.append({"model": model, "vector": kind, "width": x.shape[1], "C": c, "validation": round(on_validation, 4),
+                     **{name: round(a[0, k], 4) for k, name in enumerate(CLASSES)}, "average": round(a[0, -1], 4), "low": round(low, 4), "high": round(high, 4)})
+        print("{model:28s} {vector:16s} C {C:<5} validation {validation:.3f} | test: ".format(**rows[-1]) + "  ".join(f"{name} {rows[-1][name]:.3f}" for name in CLASSES)
+              + f" | average {a[0, -1]:.3f} ({low:.3f} to {high:.3f})", flush=True)
+    pd.DataFrame(rows).to_csv("runs/probe-scores.csv", index=False)
+
+    # The comparison that answers the question: learned cuts against fixed cuts, same chunk length, same kind of vector.
+    pairs = []
+    for (model, kind), learned in kept.items():
+        other = (model.replace("hnet-", "fixed-"), kind)
+        if model.startswith("hnet-") and other in kept:
+            difference = learned - kept[other]  # on the test fold, then on each redraw: the same recordings for both models
+            low, high = np.percentile(difference[1:], [2.5, 97.5])
+            pairs.append({"learned": model, "fixed": other[0], "vector": kind, "learned minus fixed": round(difference[0], 4), "low": round(low, 4), "high": round(high, 4)})
+    if pairs:
+        print("\nlearned cuts minus fixed cuts, average AUROC on the test fold, with a 95% interval from redrawing the test recordings:")
+        print(pd.DataFrame(pairs).to_string(index=False))
+        pd.DataFrame(pairs).to_csv("runs/probe-pairs.csv", index=False)
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser()
+    parser.add_argument("half", choices=["vectors", "score"])
+    parser.add_argument("files", nargs="*", help="vectors: checkpoints. score: files of vectors")
+    parser.add_argument("--untrained", action="store_true", help="vectors: build each model as its checkpoint says but keep fresh starting weights")
+    parser.add_argument("--noise", action="store_true", help="score: add vectors of pure noise, which must score 0.5")
+    args = parser.parse_args()
+    vectors(args) if args.half == "vectors" else score(args)
