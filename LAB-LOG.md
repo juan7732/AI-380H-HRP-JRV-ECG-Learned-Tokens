@@ -42,7 +42,55 @@ The last two columns are a rough first count on 64 validation recordings, not th
 - Progress lines did not show while the first four runs trained. The command that adds a prefix to each line held them back until the end. Fixed for later runs.
 - The notebook could not be run with the usual tools, which are not installed; a small helper ran its cells.
 
-**Running now.** The four H-Nets continued to 12,000 steps and a plain baseline for the same length, to see where each levels off and whether the cuts change with more training.
+**Longer runs: where each model levels off.** The four H-Nets were continued to 12,000 steps and a plain baseline (5.1 million parameters) was trained for the same length on the same machine.
+
+| Model | Best validation, bits per sample | At step | Training loss there | Validation at step 12,000 |
+|---|---|---|---|---|
+| H-Net, target 4 | 1.963 | 4,600 | 1.875 | 2.392 |
+| H-Net, target 8 | 1.963 | 4,600 | 1.871 | 2.403 |
+| H-Net, target 16 | 1.967 | 5,400 | 1.879 | 2.142 |
+| H-Net, target 32 | 1.969 | 5,200 | 1.886 | 2.046 |
+| Plain baseline | 2.001 | 10,000 | 1.900 | 2.005 |
+
+- **The H-Nets overfit.** After about 5,000 steps (18 passes over the training recordings) validation loss turns upward while training loss keeps falling. The models that cut most often overfit worst. One lead of PTB-XL at 100 samples per second is 17 million values, and an 11.5 million parameter model uses it up quickly.
+- **The plain model barely overfits** at less than half the size, and is still within 0.04 bits of the H-Nets' best.
+- **The chunk lengths held** at their targets all the way through.
+- **Only the last checkpoint of each run was kept**, which is the overfitted one. The cuts on 64 validation recordings were saved every 200 steps, so the cuts at the best step can still be looked at. For the full measure the runs have to be repeated up to their best step, a few minutes each.
+
+What this suggests for the next runs: stop at the best validation step; compare against a plain model of the same size; and give the models more data per recording (more leads, or 500 samples per second) before making them larger.
+
+**The other eleven leads (author's question).** The encoding's range was chosen by measuring lead II. Measured on all twelve leads of every recording:
+
+- Limb leads (I, II, III, aVR, aVL, aVF): the range of -2 to +2 mV clips something in 0.3% to 2.4% of recordings. The choice holds.
+- Chest leads (V1 to V6): their spikes are about twice as tall. V2 to V5 would be clipped in 17% to 21% of recordings.
+- All twelve leads together: 41% of recordings would lose something. With twice the range (one level = 1/32 mV) it is 3.6%.
+
+So the encoding fits what is trained today and has to change before chest leads are used. Candidates: the wider straight scale, or the curved scale (notebook section 1.7), which has a smaller average error (1.19 against 3.95 microvolts) and reaches 4 mV, but rounds tall peaks about three times more coarsely and has steps near zero finer than the recording itself. The author wants to try the curved scale. Not yet run.
+
+**Does the baseline draw heartbeats by itself (author's question).** He asked how we know the model is not just predicting "stay near the baseline". Two answers. That strategy has a measured score, 3.02 bits, and the models are near 2.0. And given the first 3 seconds of a validation recording, the 2,400-step baseline wrote the next 7 seconds one sample at a time: the result has spikes at a steady pace of about 0.8 seconds on a slowly drifting baseline (notebook section 2.3). One recording, one draw: an illustration, not a measurement.
+
+**Explain-back (issue #7).** The author explained the encoding, the model's task and the loss in his own words. Right: the mapping to 256 levels and the top of the range at 1.98 mV; that seeing later samples would leak the answer; surprise as -log2 of the probability, 0 bits when certain, and 3.02 bits as the floor from one sample back. Open points, corrected in the session:
+
+- What the model outputs. He said "the actual value". It is a probability for each of the 256 levels, at every position.
+- Which model cuts. He attributed the cuts to the model in general and placed them "where the peak is". Only H-Net cuts, and nothing tells it to cut at peaks; whether it does is the experiment.
+- Why bits. He was unsure whether these are the same bits as in bytes. They are: a model that gives the true value probability p lets it be stored in -log2(p) bits.
+- He was unsure why a spike is clipped: whether the steps run along time. They run along voltage. He worked this out himself in the same message.
+- Still open, his question: how much of the timing of an ECG the architecture captures. H-Net's inner layers count positions in chunks, not in milliseconds. Not tested.
+
+**Two explainer pages** were made at his request and are in `docs/`: `ecg-leads.html` (where the electrodes go, what each lead looks at, where the waves come from, on a real recording) and `hnet-shape.html` (both models drawn to scale, with the real cuts of the four runs at their best checkpoints).
+
+**The cuts at each run's best checkpoint** (64 validation recordings, rough count):
+
+| Target chunk | Best step | Cuts within 50 ms of an R peak | R peaks with a cut within 50 ms | Same, evenly spaced cuts |
+|---|---|---|---|---|
+| 4 | 4,600 | 23.0% | 100.0% | 100% |
+| 8 | 4,600 | 34.5% | 100.0% | 100% |
+| 16 | 5,400 | 56.6% | 99.8% | about 87% |
+| 32 | 5,200 | 58.8% | 88.4% | about 40% |
+
+14.0% of samples lie within 50 ms of an R peak, so that is what evenly spread cuts would score in the third column.
+
+**Cost of the evening.** One H100 at $4.39 an hour from 6:23 PM to 7:58 PM, 1 hour 35 minutes: about $7. About 35 minutes of that was the machine idle after the runs ended, because the command that was meant to notice the end never did (it was checking for running training programs by name and kept finding itself).
 
 ## 2026-11-26 · First code: data, encoding, beat positions, and a plain baseline that trains
 

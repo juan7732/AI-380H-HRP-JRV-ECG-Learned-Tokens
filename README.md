@@ -20,6 +20,9 @@ Code so far:
 - `hnet_forward.py`, `setup_cloud.sh`, `SETUP-CLOUD.md`: the H-Net code running on a rented GPU.
 - `train_hnet.py`: trains H-Net on the encoded ECG and saves where it cuts.
 - `ecg_learned_tokens.ipynb`: the main notebook. Section 1 looks at the data and why the encoding was chosen; section 2 shows what the baseline predicts and what the loss number means.
+- `show_cuts.py`: draws where an H-Net cut a few recordings, next to the heartbeats.
+- `docs/ecg-leads.html`: a page on where the ECG electrodes go, what each of the twelve leads looks at, and where the waves come from.
+- `docs/hnet-shape.html`: a page that draws the plain baseline and H-Net to scale, with the cuts the trained models made.
 - `figures/`: check figures made by the scripts above.
 
 To rebuild the data: `./download_data.sh ptb-xl ptb-xl-plus && uv run python ecg_data.py --figures`.

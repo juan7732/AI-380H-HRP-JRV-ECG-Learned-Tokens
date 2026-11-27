@@ -111,4 +111,19 @@ The plain baseline (`baseline.py`, unchanged) trains at 0.10 seconds per step on
 
 | Date | What | Machine on | Cost |
 |---|---|---|---|
-| Nov 26 | Build, forward pass, baseline timing | 1:47 AM to 2:31 AM, 44 minutes | about $3.90 (to be checked against the RunPod bill) |
+| Nov 26 | Build, forward pass, baseline timing (H200, $5.29 an hour) | 1:47 AM to 2:31 AM, 44 minutes | about $3.90 |
+| Nov 26 | H-Net smoke run, four chunk targets to 12,000 steps, plain baseline to 12,000 (H100, $4.39 an hour) | 6:23 PM to 7:58 PM, 1 hour 35 minutes, about 35 of them idle | about $7.00 |
+
+Amounts are worked out from the times and are to be checked against the RunPod bill.
+
+## Second session, Nov 26 evening: what changed
+
+- The stopped pod could not be resumed: "There are not enough free GPUs on the host machine." A stopped pod stays tied to its physical server. RunPod's automatic migration also failed ("no instances available").
+- What worked: deploying a **new** pod in the same data center with the same template and the same network volume. It got a different card (H100 SXM) and a new address. The environment on the volume ran with no rebuild: `source /workspace/venv/bin/activate` and go.
+- With the SSH key already saved in the account, the new pod accepted it at once.
+- To watch runs from the pod's Logs tab, use `python -u` and `sed -u`, or the lines are held back until the run ends:
+
+  ```sh
+  python -u train_hnet.py --name hnet-c8 --chunk 8 --steps 2400 2>&1 | sed -u "s/^/[ecg c8] /" | tee runs/hnet-c8.log > /proc/1/fd/1
+  ```
+- Several small runs share one card without trouble: four H-Nets and a plain baseline together used under 10 GB.

@@ -1,0 +1,263 @@
+<title>The Shape of H-Net</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
+<style>
+/* Layout: one reading column. A strip chart of one real recording with the model's cuts leads; the diagram below
+   draws both models to scale along the sequence, so the squeeze in the middle of H-Net is the picture. */
+:root {
+  --bg: #f5f7f8; --surface: #ffffff; --ink: #14212b; --ink-2: #4a5a66; --muted: #74838e; --line: #d7dee3;
+  --paper: #fffaf9; --grid-major: #e8b9b6;
+  --cut: #eb6834; --mamba: #2a78d6; --attn: #6250d6;
+  --sans: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --mono: "IBM Plex Mono", ui-monospace, "SF Mono", Menlo, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #10171c; --surface: #18222a; --ink: #e8eef2; --ink-2: #b3c0c9; --muted: #84939e; --line: #2c3a45;
+    --paper: #161c21; --grid-major: #43353b;
+    --cut: #d95926; --mamba: #3987e5; --attn: #9085e9;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #10171c; --surface: #18222a; --ink: #e8eef2; --ink-2: #b3c0c9; --muted: #84939e; --line: #2c3a45;
+  --paper: #161c21; --grid-major: #43353b;
+  --cut: #d95926; --mamba: #3987e5; --attn: #9085e9;
+  color-scheme: dark;
+}
+body { background: var(--bg); color: var(--ink); font-family: var(--sans); font-size: 16px; line-height: 1.55; }
+.wrap { max-width: 1060px; margin: 0 auto; padding-block: 40px 64px; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); display: flex; flex-direction: column; gap: 44px; }
+h1 { font-size: clamp(28px, 5vw, 40px); line-height: 1.1; font-weight: 600; letter-spacing: -0.01em; margin: 0; text-wrap: balance; }
+h2 { font-size: 22px; line-height: 1.2; font-weight: 600; margin: 0; text-wrap: balance; }
+h3 { font-size: 15px; font-weight: 600; margin: 0; }
+p { margin: 0; max-width: 66ch; }
+.lede { font-size: 18px; color: var(--ink-2); }
+.eyebrow { font-family: var(--mono); font-size: 12px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
+section, header { display: flex; flex-direction: column; gap: 14px; }
+.note { font-size: 14px; color: var(--ink-2); }
+.mono { font-family: var(--mono); }
+.rule { border: 0; border-top: 1px solid var(--line); margin: 0; }
+
+.picker { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.picker span { font-size: 14px; color: var(--ink-2); margin-right: 6px; }
+.picker button { font-family: var(--mono); font-size: 14px; min-width: 46px; padding: 7px 10px; border: 1px solid var(--line); background: var(--surface); color: var(--ink); border-radius: 4px; cursor: pointer; }
+.picker button[aria-pressed="true"] { background: var(--ink); color: var(--bg); border-color: var(--ink); }
+button:focus-visible { outline: 2px solid var(--mamba); outline-offset: 2px; }
+
+.panel { background: var(--surface); border: 1px solid var(--line); border-radius: 6px; padding: 18px; display: flex; flex-direction: column; gap: 12px; }
+.scroll { overflow-x: auto; }
+.scroll svg { display: block; width: 100%; height: auto; }
+.readout { display: flex; flex-wrap: wrap; gap: 10px 32px; }
+.readout div { display: flex; flex-direction: column; gap: 2px; }
+.readout b { font-family: var(--mono); font-size: 24px; font-weight: 500; font-variant-numeric: tabular-nums; }
+.readout span { font-size: 13px; color: var(--ink-2); max-width: 26ch; }
+.legend { display: flex; flex-wrap: wrap; gap: 6px 18px; font-size: 13px; color: var(--ink-2); }
+.legend span { display: inline-flex; align-items: center; gap: 6px; }
+.swatch { width: 14px; height: 10px; display: inline-block; border-radius: 2px; }
+
+.stages { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.5fr); gap: 28px; }
+.stages > div { min-width: 0; display: flex; flex-direction: column; gap: 10px; }
+.stages ol { margin: 0; padding-left: 24px; display: flex; flex-direction: column; gap: 10px; }
+.stages ol.letters { list-style: upper-alpha; }
+.stages b { font-weight: 600; }
+
+table { border-collapse: collapse; width: 100%; min-width: 620px; font-variant-numeric: tabular-nums; }
+th, td { text-align: right; padding: 8px 10px; border-bottom: 1px solid var(--line); font-size: 14px; }
+th { font-weight: 500; color: var(--ink-2); font-size: 13px; vertical-align: bottom; }
+th:first-child, td:first-child { text-align: left; }
+td { font-family: var(--mono); }
+td:first-child { font-family: var(--sans); }
+tr.on td { background: color-mix(in srgb, var(--cut) 14%, transparent); }
+svg text { font-family: var(--mono); fill: var(--ink-2); }
+svg text.strong { fill: var(--ink); font-family: var(--sans); font-weight: 600; }
+
+@media (max-width: 720px) { .stages { grid-template-columns: 1fr; } }
+</style>
+
+<div class="wrap">
+  <header>
+    <span class="eyebrow">ECG Learned Tokens · the models</span>
+    <h1>The Shape of H-Net</h1>
+    <p class="lede">The plain model works on all 999 samples of a recording from start to finish. H-Net squeezes the recording down to a few dozen pieces in the middle, and it chooses where each piece begins.</p>
+  </header>
+
+  <section aria-labelledby="strip-h">
+    <h2 id="strip-h">Where it cut one recording</h2>
+    <div class="picker" role="group" aria-label="Target samples per chunk">
+      <span>Trained to cut about once every</span>
+      <button type="button" id="t4" data-target="4" aria-pressed="false">4</button>
+      <button type="button" id="t8" data-target="8" aria-pressed="false">8</button>
+      <button type="button" id="t16" data-target="16" aria-pressed="false">16</button>
+      <button type="button" id="t32" data-target="32" aria-pressed="false">32</button>
+      <span style="margin-left:6px">samples</span>
+    </div>
+    <div class="panel">
+      <div class="scroll"><svg id="strip" viewBox="0 0 1000 200" role="img" aria-label="Ten seconds of lead II with the model's cuts drawn as ticks below the trace and the R peaks as faint lines" style="min-width:560px"></svg></div>
+      <div class="legend">
+        <span><i class="swatch" style="background:var(--cut)"></i>a cut: a new chunk starts here</span>
+        <span><i class="swatch" style="background:var(--muted)"></i>R peak, from PTB-XL+ (the model never sees these)</span>
+      </div>
+      <div class="readout">
+        <div><b id="r-cuts"></b><span>cuts in this recording, so the main network works on this many positions, not 999</span></div>
+        <div><b id="r-near"></b><span>of all cuts fall within 50 ms of an R peak. Evenly spread cuts would score 14%</span></div>
+        <div><b id="r-hit"></b><span id="r-hit-label"></span></div>
+      </div>
+    </div>
+    <p class="note">Real output: validation recording 10 of PTB-XL, lead II, cut by the four models trained on Nov 26, each at its best checkpoint. The percentages are a rough first count over 64 validation recordings, not the project's final measure.</p>
+  </section>
+
+  <section aria-labelledby="shape-h">
+    <h2 id="shape-h">The two shapes, drawn to scale along the recording</h2>
+    <p>Width in this picture is the number of positions a stage works on. The plain model is the same width all the way down. H-Net narrows to one position per chunk, then widens again.</p>
+    <div class="panel">
+      <div class="scroll"><svg id="shape" viewBox="0 0 1000 590" role="img" aria-label="Two stacks of stages. The plain baseline keeps 999 positions through six Transformer layers. H-Net runs two Mamba layers at 999 positions, picks cuts, runs four Transformer layers on only the cut positions, spreads the result back to 999 positions, and runs two more Mamba layers" style="min-width:820px"></svg></div>
+      <div class="legend">
+        <span><i class="swatch" style="background:var(--mamba)"></i>Mamba layers: read the samples in order, carrying a running memory</span>
+        <span><i class="swatch" style="background:var(--attn)"></i>Transformer layers: every position looks back at all earlier ones</span>
+        <span><i class="swatch" style="background:var(--cut)"></i>the cuts</span>
+      </div>
+    </div>
+    <div class="stages">
+      <div>
+        <h3>Plain baseline, 5.1 million parameters</h3>
+        <ol class="letters">
+          <li><b>Look-up table.</b> Each of the 256 levels has its own list of 256 numbers. A sample is replaced by its level's list, plus a second list that says which of the 1,000 positions it is.</li>
+          <li><b>Six Transformer layers.</b> Each position looks back at every earlier sample directly. It may never look ahead: the answer is sitting one step to the right.</li>
+          <li><b>Scores.</b> For every position, one score per level: how likely each is to be the next sample.</li>
+        </ol>
+      </div>
+      <div>
+        <h3>H-Net, 11.5 million parameters</h3>
+        <ol>
+          <li><b>Look-up table.</b> The same idea, without the position list. The next stage reads in order, so it does not need one.</li>
+          <li><b>Encoder, two Mamba layers.</b> Reads the samples one after another and rewrites each one's numbers using what came before.</li>
+          <li><b>Chunking step.</b> Compares each position with the one before it. Where the two differ enough, a new chunk starts. Nothing tells it where to cut; the comparison is learned along with everything else.</li>
+          <li><b>Main network, four Transformer layers.</b> Only the positions where a chunk starts go in. Because the encoder reads in order, each one already carries a summary of everything up to that point. This stage knows how many chunks apart two chunks are, not how many milliseconds.</li>
+          <li><b>Spread back out.</b> Every sample receives the result for its chunk, blended a little with the chunk before, and the encoder's own detail is added back in.</li>
+          <li><b>Decoder, two Mamba layers.</b> Works at full length again to turn chunk-level results into sample-level detail.</li>
+          <li><b>Scores.</b> The same output as the plain model: one score per level, for every position.</li>
+        </ol>
+      </div>
+    </div>
+  </section>
+
+  <hr class="rule">
+
+  <section aria-labelledby="loss-h">
+    <h2 id="loss-h">What it is trained on</h2>
+    <p>Both models are trained to predict the next sample, scored in <b>bits per sample</b>: 8 is blind guessing among 256 levels, 0 is certainty. H-Net has one extra term, the <b>ratio loss</b>, with a small weight of 0.03. It does not say where to cut. It only pushes the share of positions that are cuts toward one in every 4, 8, 16 or 32, whichever target the run was given.</p>
+    <p>So where the cuts land is decided by one thing: which placement helps the model predict the next sample.</p>
+  </section>
+
+  <section aria-labelledby="runs-h">
+    <h2 id="runs-h">The four runs, each at its best checkpoint</h2>
+    <div class="scroll">
+      <table>
+        <thead><tr>
+          <th>Model</th><th>Samples per chunk reached</th><th>Positions in the main network, per recording</th><th>Validation, bits per sample</th><th>Cuts within 50 ms of an R peak</th><th>R peaks with a cut within 50 ms</th><th>Same, for evenly spaced cuts</th>
+        </tr></thead>
+        <tbody id="rows"></tbody>
+      </table>
+    </div>
+    <p class="note">Three cautions. The loss comparison is not fair yet: H-Net has more than twice the parameters and different outer layers. Past these checkpoints the H-Nets overfit, and validation loss rises. And the last two columns only mean something where evenly spaced cuts would miss beats, which is at the targets of 16 and 32.</p>
+  </section>
+
+  <p class="note">The stage descriptions follow the released H-Net code (github.com/goombalab/hnet, commit 3673fe1) and section 2 of Hwang, Wang and Gu, "Dynamic Chunking for End-to-End Hierarchical Sequence Modeling" (2025). The sizes of this small model (2, 4 and 2 layers; widths 256 and 384) are this project's choice. Recording and R peaks: PTB-XL 1.0.3 and PTB-XL+ (CC BY 4.0).</p>
+</div>
+
+<script>
+const D = {"ecg_id":10,"mv":[-0.109,-0.125,-0.141,-0.109,0.125,0.734,0.609,-0.109,-0.188,-0.094,-0.109,-0.094,-0.109,-0.094,-0.109,-0.094,-0.094,-0.094,-0.094,-0.094,-0.062,-0.047,-0.031,-0.016,0.016,0.062,0.078,0.109,0.125,0.125,0.141,0.047,0.0,-0.016,-0.047,-0.062,-0.078,-0.094,-0.094,-0.094,-0.078,-0.109,-0.109,-0.094,-0.094,-0.109,-0.109,-0.094,-0.094,-0.078,-0.078,-0.094,-0.078,-0.078,-0.078,-0.062,-0.078,-0.078,-0.078,-0.125,-0.109,-0.094,-0.094,-0.094,-0.078,-0.078,-0.078,-0.062,-0.031,-0.031,0.0,0.031,-0.047,-0.078,-0.078,-0.109,-0.109,-0.125,-0.109,-0.109,-0.109,-0.109,-0.109,-0.125,-0.109,0.219,0.812,0.531,-0.156,-0.156,-0.094,-0.094,-0.094,-0.125,-0.109,-0.094,-0.078,-0.078,-0.078,-0.062,-0.062,-0.047,-0.047,-0.031,-0.016,0.016,0.047,0.094,0.109,0.141,0.156,0.109,0.047,0.016,-0.016,-0.047,-0.031,-0.047,-0.078,-0.078,-0.062,-0.062,-0.062,-0.062,-0.062,-0.062,-0.094,-0.078,-0.062,-0.062,-0.047,-0.047,-0.031,-0.062,-0.047,-0.047,-0.062,-0.047,-0.047,-0.047,-0.031,-0.047,-0.047,-0.047,-0.047,-0.047,-0.047,-0.047,-0.031,-0.031,-0.031,0.016,0.031,0.031,0.031,0.016,0.016,0.016,-0.016,-0.031,-0.047,-0.047,-0.062,-0.062,-0.062,-0.047,-0.031,-0.062,-0.016,0.359,0.906,0.516,-0.125,-0.078,-0.047,-0.031,-0.031,-0.031,-0.016,-0.031,-0.016,-0.047,-0.047,-0.031,-0.031,-0.016,0.0,0.016,0.031,0.062,0.109,0.141,0.172,0.188,0.188,0.156,0.109,0.062,0.031,0.0,0.0,-0.016,-0.016,-0.016,-0.031,-0.031,-0.031,-0.031,-0.031,-0.031,-0.031,-0.031,-0.016,-0.016,0.0,-0.016,-0.031,-0.031,-0.031,-0.031,-0.016,-0.016,-0.016,-0.031,-0.031,-0.031,-0.031,-0.031,-0.031,-0.047,-0.031,-0.031,-0.031,-0.016,-0.031,-0.062,-0.047,-0.031,-0.031,-0.016,-0.047,-0.047,-0.016,0.016,0.031,0.031,0.031,0.031,0.016,0.0,-0.031,-0.047,-0.047,-0.047,-0.047,-0.047,-0.047,-0.047,-0.031,-0.047,-0.031,0.156,0.766,0.875,0.094,-0.141,-0.016,-0.047,-0.016,-0.031,-0.031,-0.031,-0.016,-0.016,-0.016,0.0,0.0,0.016,0.0,0.031,0.062,0.062,0.094,0.156,0.188,0.203,0.219,0.188,0.141,0.094,0.047,0.031,0.0,0.0,-0.016,-0.016,-0.031,-0.031,-0.047,-0.031,-0.031,-0.031,-0.031,-0.016,-0.016,-0.016,-0.016,0.0,-0.016,-0.016,-0.016,-0.016,-0.016,-0.016,-0.016,-0.031,-0.047,-0.047,-0.047,-0.047,-0.031,-0.047,-0.047,-0.047,-0.062,-0.047,-0.047,-0.031,-0.031,-0.031,-0.031,-0.031,-0.047,-0.062,-0.062,-0.062,-0.062,-0.047,-0.062,-0.047,-0.062,-0.047,-0.062,-0.047,0.0,0.031,0.031,0.016,0.016,-0.031,-0.047,-0.047,-0.062,-0.062,-0.078,-0.078,-0.078,-0.078,-0.078,-0.078,-0.062,0.016,0.422,0.969,0.469,-0.172,-0.078,-0.062,-0.062,-0.062,-0.078,-0.062,-0.062,-0.047,-0.062,-0.047,-0.047,-0.047,-0.031,-0.031,0.0,0.031,0.047,0.094,0.125,0.172,0.188,0.172,0.156,0.094,0.047,0.0,-0.031,-0.047,-0.047,-0.062,-0.062,-0.062,-0.062,-0.062,-0.062,-0.078,-0.078,-0.062,-0.062,-0.062,-0.062,-0.062,-0.062,-0.062,-0.062,-0.062,-0.062,-0.062,-0.062,-0.062,-0.078,-0.078,-0.078,-0.078,-0.078,-0.078,-0.078,-0.094,-0.078,-0.078,-0.078,-0.078,-0.078,-0.078,-0.078,-0.078,-0.078,-0.078,-0.078,-0.078,-0.078,-0.062,-0.062,-0.078,-0.078,-0.078,-0.062,-0.062,-0.062,-0.047,-0.016,0.0,0.0,-0.016,-0.047,-0.078,-0.078,-0.094,-0.109,-0.109,-0.125,-0.141,-0.141,-0.141,-0.141,-0.141,-0.016,0.516,0.828,0.141,-0.266,-0.141,-0.172,-0.156,-0.156,-0.156,-0.141,-0.141,-0.125,-0.141,-0.125,-0.125,-0.125,-0.125,-0.109,-0.078,-0.062,-0.031,0.0,0.047,0.062,0.094,0.078,0.031,-0.016,-0.062,-0.109,-0.141,-0.156,-0.172,-0.172,-0.172,-0.188,-0.203,-0.188,-0.188,-0.188,-0.188,-0.188,-0.188,-0.188,-0.172,-0.172,-0.172,-0.172,-0.172,-0.156,-0.156,-0.156,-0.172,-0.172,-0.172,-0.172,-0.172,-0.172,-0.172,-0.172,-0.188,-0.188,-0.188,-0.172,-0.172,-0.172,-0.172,-0.156,-0.156,-0.156,-0.141,-0.156,-0.188,-0.188,-0.188,-0.172,-0.172,-0.172,-0.156,-0.156,-0.156,-0.156,-0.125,-0.109,-0.109,-0.109,-0.109,-0.109,-0.125,-0.141,-0.156,-0.156,-0.156,-0.156,-0.156,-0.156,-0.156,-0.141,-0.156,-0.125,0.203,0.797,0.5,-0.219,-0.203,-0.156,-0.156,-0.141,-0.156,-0.141,-0.156,-0.141,-0.141,-0.125,-0.125,-0.125,-0.109,-0.109,-0.078,-0.047,-0.016,0.016,0.062,0.094,0.109,0.125,0.094,0.047,0.0,-0.047,-0.094,-0.109,-0.125,-0.125,-0.141,-0.141,-0.141,-0.156,-0.141,-0.141,-0.125,-0.125,-0.125,-0.109,-0.109,-0.109,-0.109,-0.109,-0.109,-0.109,-0.109,-0.109,-0.109,-0.109,-0.109,-0.109,-0.109,-0.109,-0.109,-0.109,-0.109,-0.109,-0.109,-0.109,-0.109,-0.109,-0.109,-0.094,-0.094,-0.094,-0.094,-0.094,-0.094,-0.094,-0.094,-0.094,-0.094,-0.078,-0.078,-0.078,-0.078,-0.062,-0.047,-0.031,0.0,0.0,0.0,-0.016,-0.062,-0.078,-0.078,-0.094,-0.094,-0.109,-0.109,-0.109,-0.109,-0.109,-0.125,-0.062,0.281,0.844,0.5,-0.188,-0.141,-0.109,-0.109,-0.078,-0.094,-0.078,-0.078,-0.062,-0.078,-0.062,-0.047,-0.047,-0.031,-0.031,0.0,0.016,0.047,0.078,0.125,0.156,0.172,0.156,0.156,0.125,0.062,0.016,-0.016,-0.047,-0.047,-0.062,-0.062,-0.062,-0.062,-0.062,-0.062,-0.047,-0.062,-0.047,-0.047,-0.047,-0.047,-0.047,-0.047,-0.047,-0.047,-0.047,-0.047,-0.031,-0.031,-0.031,-0.031,-0.031,-0.047,-0.047,-0.031,-0.047,-0.047,-0.047,-0.047,-0.031,-0.031,-0.031,-0.031,-0.031,-0.031,-0.031,-0.031,-0.031,-0.047,-0.047,-0.047,-0.047,-0.047,-0.047,-0.047,-0.031,-0.016,0.0,0.031,0.062,0.047,0.031,0.031,0.016,0.0,-0.031,-0.031,-0.047,-0.062,-0.047,-0.047,-0.031,-0.047,-0.031,0.125,0.672,0.859,0.125,-0.141,-0.016,-0.031,0.0,-0.016,0.0,0.0,0.0,0.0,0.0,0.016,0.016,0.016,0.031,0.047,0.062,0.094,0.141,0.172,0.219,0.234,0.25,0.25,0.203,0.156,0.109,0.062,0.047,0.031,0.016,0.016,0.016,0.0,0.0,0.0,0.0,0.016,0.016,0.016,0.016,0.016,0.016,0.016,0.031,0.031,0.031,0.031,0.031,0.031,0.031,0.031,0.031,0.031,0.031,0.031,0.031,0.031,0.031,0.031,0.031,0.031,0.031,0.031,0.031,0.031,0.031,0.047,0.047,0.047,0.047,0.047,0.047,0.062,0.094,0.125,0.141,0.141,0.141,0.109,0.078,0.062,0.047,0.062,0.047,0.062,0.047,0.047,0.062,0.031,0.062,0.312,0.922,0.75,0.062,0.031,0.078,0.078,0.094,0.062,0.094,0.078,0.094,0.094,0.094,0.094,0.094,0.109,0.125,0.141,0.156,0.188,0.219,0.266,0.297,0.328,0.312,0.297,0.266,0.219,0.172,0.141,0.125,0.109,0.094,0.094,0.094,0.094,0.094,0.094,0.094,0.078,0.109,0.109,0.109,0.109,0.109,0.109,0.109,0.109,0.109,0.109,0.109,0.109,0.109,0.109,0.109,0.109,0.109,0.109,0.109,0.109,0.109,0.109,0.109,0.109,0.109,0.109,0.109,0.109,0.109,0.125,0.141,0.172,0.203,0.203,0.172,0.156,0.141,0.141,0.125,0.109,0.109,0.109,0.094,0.094,0.094,0.109,0.109,0.312,0.906,0.844,0.141,0.031,0.125,0.125,0.141,0.109,0.125,0.109,0.125,0.141,0.141,0.141,0.141,0.141,0.188,0.203,0.203,0.219,0.266,0.297,0.344,0.359,0.359,0.344,0.297,0.25,0.234,0.188,0.172,0.156,0.141,0.141,0.125,0.125,0.125,0.109,0.125,0.141,0.141,0.141,0.141,0.141,0.125,0.125,0.125,0.125,0.125,0.125,0.125,0.125,0.125,0.125,0.125],"r_peaks":[6,87,170,263,363,464,565,664,763,857,945],"runs":{"4":{"step":4600,"val_bits":1.963,"chunk_val":4.08,"cuts":[0,5,6,8,23,24,25,26,27,28,31,61,68,69,70,71,72,85,86,87,89,104,105,106,107,108,110,128,137,150,152,153,169,170,173,176,186,188,189,190,191,192,193,220,230,233,236,238,239,243,244,245,261,263,265,279,281,282,283,284,285,345,346,363,366,380,381,382,383,384,386,416,423,439,442,444,447,448,463,464,466,467,469,483,484,485,486,487,488,508,518,521,522,523,524,525,526,527,528,529,530,533,539,540,541,542,559,560,561,562,564,565,567,582,583,584,585,586,587,613,614,615,616,617,618,619,620,621,622,623,624,625,626,627,628,629,630,631,632,636,637,638,639,640,641,642,647,648,659,660,661,664,665,667,681,682,683,684,685,716,717,720,721,722,728,729,736,737,742,743,744,745,746,747,763,765,769,781,782,783,785,808,831,838,839,840,841,842,843,855,856,857,859,874,875,876,877,878,880,925,926,927,928,929,930,944,945,947,961,962,963,964,965,967,968,990,991,994,995,996,997,998],"cuts_near_pct":23.0,"base_pct":14.0,"peaks_hit_pct":100.0,"even_hit_pct":100.0},"8":{"step":4600,"val_bits":1.963,"chunk_val":8.03,"cuts":[0,4,5,6,7,32,59,72,73,85,86,87,88,113,155,156,157,158,169,171,172,198,240,247,248,249,261,263,264,290,291,332,343,347,348,349,362,363,364,365,390,391,437,439,442,443,444,449,450,463,464,465,466,490,496,515,523,526,529,530,531,533,534,538,541,543,544,548,549,550,551,564,565,566,591,598,630,636,637,638,639,641,642,643,644,645,649,650,651,663,665,666,692,719,735,748,749,750,761,762,763,764,792,793,844,845,846,855,857,858,877,887,888,925,933,935,943,944,945,946,966,981,982],"cuts_near_pct":34.5,"base_pct":14.0,"peaks_hit_pct":100.0,"even_hit_pct":100.0},"16":{"step":5400,"val_bits":1.967,"chunk_val":14.97,"cuts":[0,4,6,85,86,87,168,170,171,261,262,263,361,363,364,462,464,465,534,535,560,562,563,564,565,662,663,664,665,758,760,761,762,763,849,857,944,945,960,979],"cuts_near_pct":56.6,"base_pct":14.0,"peaks_hit_pct":99.8,"even_hit_pct":86.7},"32":{"step":5200,"val_bits":1.969,"chunk_val":28.85,"cuts":[0,4,6,9,86,90,170,174,176,181,190,266,269,367,464,465,467,563,564,566,568,664,665,668,747,766,769,782,850,856,865,867,876,877,897,928,945,953,960,961],"cuts_near_pct":58.8,"base_pct":14.0,"peaks_hit_pct":88.4,"even_hit_pct":40.0}}};
+const N = 999;
+let target = "32";
+
+function drawStrip() {
+  const run = D.runs[target], w = 1000, top = 12, h = 130;
+  const lo = Math.min(...D.mv), hi = Math.max(...D.mv), y = v => top + h - (v - lo) / (hi - lo) * h, x = i => i / N * w;
+  let s = `<rect x="0" y="0" width="${w}" height="${top + h + 10}" fill="var(--paper)"/>`;
+  for (let sec = 0; sec <= 10; sec++) s += `<line x1="${sec * 100 / 999 * w * 0.999}" y1="0" x2="${sec * 100 / 999 * w * 0.999}" y2="${top + h + 10}" stroke="var(--grid-major)" stroke-width="1"/>`;
+  for (const p of D.r_peaks) s += `<line x1="${x(p).toFixed(1)}" y1="4" x2="${x(p).toFixed(1)}" y2="${top + h + 34}" stroke="var(--muted)" stroke-width="1" stroke-opacity="0.55"/>`;
+  s += `<polyline points="${D.mv.map((v, i) => x(i).toFixed(1) + "," + y(v).toFixed(1)).join(" ")}" fill="none" stroke="var(--ink)" stroke-width="1.3" stroke-linejoin="round"/>`;
+  for (const c of run.cuts) s += `<line x1="${x(c).toFixed(1)}" y1="${top + h + 14}" x2="${x(c).toFixed(1)}" y2="${top + h + 34}" stroke="var(--cut)" stroke-width="1.4"/>`;
+  for (let sec = 0; sec <= 10; sec += 2) s += `<text x="${sec === 0 ? 2 : sec === 10 ? w - 2 : sec * 100 / 999 * w}" y="${top + h + 52}" font-size="11" text-anchor="${sec === 0 ? "start" : sec === 10 ? "end" : "middle"}">${sec} s</text>`;
+  document.getElementById("strip").innerHTML = s;
+}
+
+function block(x, y, w, h, tint, label, sub) {
+  const cx = x + w / 2;
+  return `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="3" fill="var(--surface)" stroke="var(--line)"/>
+    <rect x="${x}" y="${y}" width="${w}" height="${h}" rx="3" fill="${tint}" fill-opacity="0.16" stroke="${tint}" stroke-width="1.2"/>
+    <text class="strong" x="${cx}" y="${y + (sub ? h / 2 - 2 : h / 2 + 5)}" text-anchor="middle" font-size="13.5">${label}</text>
+    ${sub ? `<text x="${cx}" y="${y + h / 2 + 15}" text-anchor="middle" font-size="11.5">${sub}</text>` : ""}`;
+}
+function arrow(x, y1, y2, label) {
+  return `<line x1="${x}" y1="${y1}" x2="${x}" y2="${y2 - 2}" stroke="currentColor" stroke-width="1.4" marker-end="url(#a)"/>
+    ${label ? `<text x="${x + 9}" y="${(y1 + y2) / 2 + 4}" font-size="11.5">${label}</text>` : ""}`;
+}
+
+function drawShape() {
+  const run = D.runs[target], n = run.cuts.length;
+  const px = 50, pw = 300, pc = px + pw / 2;          // plain column
+  const hx = 440, hw = 500, hc = hx + hw / 2;         // H-Net column, full width = 999 positions
+  const nw = Math.max(n / N * hw, 6);                 // main network, to scale
+  const mamba = "var(--mamba)", attn = "var(--attn)", cut = "var(--cut)", plain = "var(--muted)";
+  let s = `<defs><marker id="a" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="currentColor"/></marker></defs><g style="color:var(--ink-2)">`;
+  s += `<text class="strong" x="${pc}" y="26" text-anchor="middle" font-size="16">Plain baseline</text><text class="strong" x="${hc}" y="26" text-anchor="middle" font-size="16">H-Net</text>`;
+  s += `<text x="${pc}" y="48" text-anchor="middle" font-size="11.5">999 samples in</text><text x="${hc}" y="48" text-anchor="middle" font-size="11.5">999 samples in</text>`;
+
+  // plain
+  s += block(px, 60, pw, 40, plain, "A  Look-up table + position");
+  s += arrow(pc, 100, 130, "999 lists of 256 numbers");
+  s += block(px, 130, pw, 360, attn, "B  Six Transformer layers", "999 positions in every layer");
+  s += arrow(pc, 490, 520, "");
+  s += block(px, 520, pw, 40, plain, "C  Scores for the next sample");
+
+  // H-Net
+  s += block(hx, 60, hw, 40, plain, "1  Look-up table");
+  s += arrow(hc, 100, 130, "999 lists of 256 numbers");
+  s += block(hx, 130, hw, 40, mamba, "2  Encoder: two Mamba layers");
+  s += arrow(hc, 170, 200, "");
+  s += `<rect x="${hx}" y="200" width="${hw}" height="40" rx="3" fill="var(--surface)" stroke="${cut}" stroke-width="1.2"/>`;
+  for (const c of run.cuts) s += `<line x1="${(hx + c / N * hw).toFixed(1)}" y1="222" x2="${(hx + c / N * hw).toFixed(1)}" y2="238" stroke="${cut}" stroke-width="1.2"/>`;
+  s += `<text class="strong" x="${hc}" y="216" text-anchor="middle" font-size="13.5">3  Chunking step: ${n} cuts in this recording</text>`;
+  s += `<polygon points="${hx},240 ${hx + hw},240 ${hc + nw / 2},290 ${hc - nw / 2},290" fill="${cut}" fill-opacity="0.12"/>`;
+  s += `<text x="${hx + 4}" y="262" font-size="11.5">keep only the</text><text x="${hx + 4}" y="277" font-size="11.5">${n} cut positions</text>`;
+  s += `<rect x="${hc - nw / 2}" y="290" width="${nw}" height="40" rx="2" fill="${attn}" fill-opacity="0.3" stroke="${attn}" stroke-width="1.2"/>`;
+  s += `<text class="strong" x="${hc + nw / 2 + 12}" y="307" font-size="13.5">4  Main network: four Transformer layers</text>`;
+  s += `<text x="${hc + nw / 2 + 12}" y="323" font-size="11.5">${n} positions, lists of 384 numbers</text>`;
+  s += `<polygon points="${hc - nw / 2},330 ${hc + nw / 2},330 ${hx + hw},380 ${hx},380" fill="${cut}" fill-opacity="0.12"/>`;
+  s += block(hx, 380, hw, 40, plain, "5  Spread back out to 999 positions");
+  s += arrow(hc, 420, 450, "");
+  s += block(hx, 450, hw, 40, mamba, "6  Decoder: two Mamba layers");
+  s += arrow(hc, 490, 520, "");
+  s += block(hx, 520, hw, 40, plain, "7  Scores for the next sample");
+  // the encoder's detail, carried around the squeeze
+  s += `<path d="M${hx + hw},150 L${hx + hw + 26},150 L${hx + hw + 26},400 L${hx + hw + 3},400" fill="none" stroke="currentColor" stroke-width="1.4" stroke-dasharray="4 4" marker-end="url(#a)"/>`;
+  s += `<text x="${hx + hw + 40}" y="275" font-size="11.5" text-anchor="middle" transform="rotate(90 ${hx + hw + 40} 275)">encoder's detail, added back</text>`;
+  s += `</g>`;
+  document.getElementById("shape").innerHTML = s;
+}
+
+function drawRows() {
+  const rows = ["4", "8", "16", "32"].map(t => {
+    const r = D.runs[t], meaningful = r.even_hit_pct < 99;
+    return `<tr class="${t === target ? "on" : ""}"><td>H-Net, target ${t}</td><td>${r.chunk_val.toFixed(2)}</td><td>${Math.round(N / r.chunk_val)}</td><td>${r.val_bits.toFixed(3)}</td><td>${r.cuts_near_pct.toFixed(1)}%</td><td>${r.peaks_hit_pct.toFixed(1)}%</td><td>${meaningful ? r.even_hit_pct.toFixed(0) + "%" : "100%"}</td></tr>`;
+  });
+  rows.push(`<tr><td>Plain baseline</td><td>no chunks</td><td>999</td><td>2.001</td><td>no cuts</td><td></td><td></td></tr>`);
+  document.getElementById("rows").innerHTML = rows.join("");
+}
+
+function select(t) {
+  target = t;
+  const r = D.runs[t];
+  document.querySelectorAll("[data-target]").forEach(b => b.setAttribute("aria-pressed", b.dataset.target === t));
+  document.getElementById("r-cuts").textContent = r.cuts.length;
+  document.getElementById("r-near").textContent = r.cuts_near_pct.toFixed(1) + "%";
+  document.getElementById("r-hit").textContent = r.peaks_hit_pct.toFixed(1) + "%";
+  document.getElementById("r-hit-label").textContent = r.even_hit_pct < 99
+    ? `of R peaks have a cut within 50 ms. Evenly spaced cuts at this rate would reach about ${r.even_hit_pct.toFixed(0)}%`
+    : "of R peaks have a cut within 50 ms. At this rate evenly spaced cuts would also reach every peak, so this number proves nothing here";
+  drawStrip(); drawShape(); drawRows();
+}
+document.addEventListener("click", e => { const b = e.target.closest("[data-target]"); if (b) select(b.dataset.target); });
+select("32");
+</script>
