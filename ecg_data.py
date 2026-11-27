@@ -43,6 +43,25 @@ def decode(levels):
     return (np.asarray(levels).astype(np.float32) - ZERO_LEVEL) * STEP_MV
 
 
+# A second encoding, tried as an experiment next to the first: a curved scale (mu-law, as used for audio).
+# Levels are close together near 0 mV and far apart at the peaks, and the range reaches 4 mV either side.
+CURVED_TOP_MV = 4.0
+CURVED_MU = 255
+
+
+def encode_curved(mv):
+    """Millivolts to levels 0..255 on the curved scale. Anything beyond 4 mV either side is clipped."""
+    x = np.clip(np.asarray(mv) / CURVED_TOP_MV, -1, 1)
+    curved = np.sign(x) * np.log1p(CURVED_MU * np.abs(x)) / np.log1p(CURVED_MU)  # stretches small values, squeezes large ones
+    return np.round((curved + 1) / 2 * 255).astype(np.uint8)
+
+
+def decode_curved(levels):
+    """Levels 0..255 on the curved scale back to millivolts."""
+    curved = np.asarray(levels).astype(np.float32) / 255 * 2 - 1
+    return np.sign(curved) * np.expm1(np.abs(curved) * np.log1p(CURVED_MU)) / CURVED_MU * CURVED_TOP_MV
+
+
 def load_signals(table):
     """Lead II of every recording in the table, in millivolts. Shape: (recordings, 1000)."""
     lead = wfdb.rdheader(str(PTBXL / table.filename_lr.iloc[0])).sig_name.index(LEAD)
@@ -76,6 +95,7 @@ def build():
 
     OUT.mkdir(parents=True, exist_ok=True)
     np.savez(OUT / "lead2_100hz.npz", levels=levels, ecg_id=table.ecg_id.to_numpy(), fold=table.strat_fold.to_numpy())
+    np.savez(OUT / "lead2_100hz_curved.npz", levels=encode_curved(signals), ecg_id=table.ecg_id.to_numpy(), fold=table.strat_fold.to_numpy())
     points = {int(ecg_id): fiducial_points(int(ecg_id)) for ecg_id in table.ecg_id}
     (OUT / "fiducial_points.json").write_text(json.dumps(points))
 
@@ -91,9 +111,12 @@ def build():
     return table, signals
 
 
-def load_encoded():
-    """What build() saved: levels (recordings, 1000) uint8, ecg_id, fold, and the marks keyed by ecg_id."""
-    saved = np.load(OUT / "lead2_100hz.npz")
+def load_encoded(encoding="straight"):
+    """What build() saved: levels (recordings, 1000) uint8, ecg_id, fold, and the marks keyed by ecg_id.
+
+    encoding is "straight" (the project's main encoding) or "curved" (the experiment).
+    """
+    saved = np.load(OUT / ("lead2_100hz.npz" if encoding == "straight" else "lead2_100hz_curved.npz"))
     points = {int(ecg_id): p for ecg_id, p in json.loads((OUT / "fiducial_points.json").read_text()).items()}
     return saved["levels"], saved["ecg_id"], saved["fold"], points
 

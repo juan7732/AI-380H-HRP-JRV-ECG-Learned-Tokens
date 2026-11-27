@@ -1,0 +1,86 @@
+"""Do the cuts fall on heartbeats? The project's main measure (issues #13 and #14).
+
+    uv run python boundary_alignment.py runs/cloud/*-best.npz
+
+Each file comes from train_hnet.py: the cuts a model made on every test recording, from the checkpoint
+that was best on validation. For every run this prints and saves two numbers:
+
+  near       of the model's cuts, the share that lie within TOLERANCE samples of a beat mark
+  reached    of the beat marks, the share that have at least one cut within TOLERANCE samples
+
+and the same two numbers for cuts placed without looking at the signal, as many per recording as the model made:
+
+  even       equally spaced, starting at a random offset
+  random     anywhere, with equal chance
+
+The beat mark is the R peak, and separately the start of the QRS complex. Both come from PTB-XL+ (lead II).
+Writes runs/boundary-alignment.csv.
+"""
+
+import sys
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+
+from ecg_data import load_encoded
+
+TOLERANCE = 5   # samples: 50 milliseconds either side. Agreed by the author on Nov 26, 2026.
+DRAWS = 20      # how many times the even and random cuts are redrawn; their numbers are averages
+MARKS = ["R peak", "QRS onset"]
+
+
+def near_and_reached(cuts, marks):
+    """cuts: (recordings, positions) True where a chunk starts. marks: one list of positions per recording."""
+    near = np.zeros_like(cuts)
+    reached, total = 0, 0
+    for row, positions in enumerate(marks):
+        for p in positions:
+            low, high = max(p - TOLERANCE, 0), p + TOLERANCE + 1
+            near[row, low:high] = True
+            reached += cuts[row, low:high].any()
+            total += 1
+    return near[cuts].mean() * 100, reached / total * 100
+
+
+def placed_blindly(counts, length, how, rng):
+    """Cuts that ignore the signal: for each recording, as many as the model made there."""
+    cuts = np.zeros((len(counts), length), dtype=bool)
+    for row, count in enumerate(counts):
+        if count == 0:
+            continue
+        if how == "even":
+            spacing = length / count
+            where = (rng.uniform(0, spacing) + np.arange(count) * spacing).astype(int)
+        else:
+            where = rng.choice(length, size=count, replace=False)
+        cuts[row, where] = True
+    return cuts
+
+
+def main():
+    _, _, _, points = load_encoded()
+    rng = np.random.default_rng(0)
+    rows = []
+    for path in sorted(sys.argv[1:]):
+        saved = np.load(path)
+        cuts, ids = saved["test_cuts"].copy(), saved["test_ecg_id"]
+        cuts[:, 0] = False  # every recording starts with a cut by definition; it says nothing about the signal
+        counts = cuts.sum(axis=1)
+        for kind in MARKS:
+            marks = [[p for p in points[int(ecg_id)].get(kind, []) if p < cuts.shape[1]] for ecg_id in ids]
+            near, reached = near_and_reached(cuts, marks)
+            row = {"run": Path(path).name.replace("-best.npz", ""), "best step": int(saved["step"]), "test bits": round(float(saved["test_bits"]), 3),
+                   "samples per cut": round(cuts.size / cuts.sum(), 1), "mark": kind, "near": round(near, 1), "reached": round(reached, 1)}
+            for how in ["even", "random"]:
+                draws = [near_and_reached(placed_blindly(counts, cuts.shape[1], how, rng), marks) for _ in range(DRAWS)]
+                row[f"near, {how}"], row[f"reached, {how}"] = np.round(np.mean(draws, axis=0), 1)
+            rows.append(row)
+    table = pd.DataFrame(rows)[["run", "best step", "test bits", "samples per cut", "mark", "near", "near, even", "near, random", "reached", "reached, even", "reached, random"]]
+    print(f"test fold, {len(ids)} recordings, tolerance {TOLERANCE} samples ({TOLERANCE * 10} ms). All numbers except the first four columns are percentages.")
+    print(table.to_string(index=False))
+    table.to_csv("runs/boundary-alignment.csv", index=False)
+
+
+if __name__ == "__main__":
+    main()

@@ -1,9 +1,12 @@
 """H-Net on encoded ECG: the model that learns where to cut. Needs an NVIDIA GPU (see SETUP-CLOUD.md).
 
-    python train_hnet.py --name smoke --chunk 8 --steps 400             train from scratch
-    python train_hnet.py --name smoke --chunk 8 --steps 800 --resume    continue from checkpoints/smoke.pt
+    python train_hnet.py --name hnet-c16 --chunk 16 --steps 12000 --patience 6     learned cuts
+    python train_hnet.py --name fixed-c16 --chunk 16 --cuts fixed --steps 12000 --patience 6    a cut every 16 samples
+    python train_hnet.py --name hnet-c16 --chunk 16 --steps 14000 --resume          continue from checkpoints/hnet-c16.pt
 
-Writes checkpoints/<name>.pt, runs/<name>.csv and runs/<name>-cuts.npz.
+Writes checkpoints/<name>.pt (latest), checkpoints/<name>-best.pt (best on validation), runs/<name>.csv,
+runs/<name>-cuts.npz (cuts on 64 validation recordings at every evaluation) and, at the end,
+runs/<name>-best.npz (cuts on every validation and test recording, from the best checkpoint).
 
 The model is trained on two losses added together:
   prediction loss   bits per sample for the next sample, the same measure as baseline.py
@@ -21,9 +24,10 @@ import torch
 import torch.nn.functional as F
 from hnet.models.config_hnet import AttnConfig, HNetConfig, SSMConfig
 from hnet.models.mixer_seq import HNetForCausalLM
+from hnet.modules.dc import RoutingModuleOutput
 from hnet.utils.train import group_params, load_balancing_loss
 
-from ecg_data import TRAIN_FOLDS, VAL_FOLD, load_encoded
+from ecg_data import TEST_FOLD, TRAIN_FOLDS, VAL_FOLD, load_encoded
 
 LEVELS = 256
 BATCH = 64
@@ -36,7 +40,28 @@ KEEP_CUTS_FOR = 64           # validation recordings whose cuts are saved at eve
 DEVICE = "cuda"
 
 
-def build_model():
+class FixedCuts(torch.nn.Module):
+    """Stands in for H-Net's chunking step: a cut every `every` samples, whatever the signal does.
+
+    Everything else in the model stays the same, so the only difference from H-Net is who chooses the cuts.
+    """
+
+    def __init__(self, every):
+        super().__init__()
+        self.every = every
+
+    def forward(self, hidden_states, cu_seqlens=None, mask=None, inference_params=None):
+        batch, length, _ = hidden_states.shape
+        cut = (torch.arange(length, device=hidden_states.device) % self.every == 0).expand(batch, length).contiguous()
+        probability = cut.float()  # certain: 1 at a cut, 0 elsewhere
+        return RoutingModuleOutput(
+            boundary_prob=torch.stack((1 - probability, probability), dim=-1),
+            boundary_mask=cut,
+            selected_probs=torch.ones(batch, length, 1, device=hidden_states.device),
+        )
+
+
+def build_model(cuts, chunk):
     """A small H-Net with one stage of chunking.
 
     On every sample: 2 Mamba layers, then the chunking step decides where to cut.
@@ -53,6 +78,8 @@ def build_model():
     )
     model = HNetForCausalLM(config, device=DEVICE, dtype=torch.float32)
     model.init_weights()
+    if cuts == "fixed":
+        model.backbone.routing_module = FixedCuts(int(chunk))
     model.apply_lr_multiplier(LR_MULTIPLIERS)
     return model
 
@@ -74,34 +101,38 @@ def run_model(model, batch, chunk):
 
 @torch.no_grad()
 def evaluate(model, levels, chunk):
-    """Over a whole set of recordings: average bits per sample, average chunk length, and the cuts of the first few."""
+    """Over a whole set of recordings: average bits per sample, average chunk length, and every recording's cuts."""
     model.eval()
-    total_bits, total_cuts, kept = 0.0, 0, []
+    total_bits, cuts = 0.0, []
     for start in range(0, len(levels), 256):
         batch = levels[start : start + 256].long()
-        prediction, _, cuts = run_model(model, batch, chunk)
+        prediction, _, batch_cuts = run_model(model, batch, chunk)
         total_bits += prediction.item() * len(batch)
-        total_cuts += cuts.sum().item()
-        kept.append(cuts.cpu().numpy())
+        cuts.append(batch_cuts.cpu().numpy())
     model.train()
-    positions = len(levels) * (levels.shape[1] - 1)
-    return total_bits / len(levels), positions / total_cuts, np.concatenate(kept)[:KEEP_CUTS_FOR]
+    cuts = np.concatenate(cuts)
+    return total_bits / len(levels), cuts.size / cuts.sum(), cuts
 
 
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--name", required=True, help="name of the run, used for its files")
     parser.add_argument("--chunk", type=float, required=True, help="target number of samples per chunk")
+    parser.add_argument("--cuts", default="learned", choices=["learned", "fixed"], help="learned: H-Net chooses. fixed: one every --chunk samples")
+    parser.add_argument("--encoding", default="straight", choices=["straight", "curved"])
     parser.add_argument("--steps", type=int, default=400, help="train until this step")
+    parser.add_argument("--patience", type=int, default=0, help="stop after this many evaluations without a better validation loss (0: never)")
     parser.add_argument("--resume", action="store_true", help="continue from the saved checkpoint")
     args = parser.parse_args()
-    checkpoint, log, cuts_file = Path(f"checkpoints/{args.name}.pt"), Path(f"runs/{args.name}.csv"), Path(f"runs/{args.name}-cuts.npz")
+    checkpoint, best_checkpoint = Path(f"checkpoints/{args.name}.pt"), Path(f"checkpoints/{args.name}-best.pt")
+    log, cuts_file, best_file = Path(f"runs/{args.name}.csv"), Path(f"runs/{args.name}-cuts.npz"), Path(f"runs/{args.name}-best.npz")
 
-    levels, ecg_id, fold, _ = load_encoded()
+    levels, ecg_id, fold, _ = load_encoded(args.encoding)
     train = torch.from_numpy(levels[np.isin(fold, TRAIN_FOLDS)]).to(DEVICE)
     val = torch.from_numpy(levels[fold == VAL_FOLD]).to(DEVICE)
+    test = torch.from_numpy(levels[fold == TEST_FOLD]).to(DEVICE)
 
-    model = build_model()
+    model = build_model(args.cuts, args.chunk)
     optimizer = torch.optim.AdamW(group_params(model), lr=LEARNING_RATE)
     step, history, saved_cuts = 0, [], {"ecg_id": ecg_id[fold == VAL_FOLD][:KEEP_CUTS_FOR]}
     if args.resume:
@@ -111,7 +142,8 @@ def main():
         step, history = saved["step"], saved["history"]
         saved_cuts = dict(np.load(cuts_file))
         print(f"resumed at step {step}: validation now {evaluate(model, val, args.chunk)[0]:.4f}, when saved {history[-1]['val_bits']:.4f}")
-    print(f"{sum(p.numel() for p in model.parameters()):,} parameters; target chunk {args.chunk}; {len(train)} training and {len(val)} validation recordings", flush=True)
+    print(f"{sum(p.numel() for p in model.parameters()):,} parameters; {args.cuts} cuts, target chunk {args.chunk}; {args.encoding} encoding; "
+          f"{len(train)} training and {len(val)} validation recordings", flush=True)
 
     torch.manual_seed(step)
     recent, started = [], time.time()
@@ -135,19 +167,35 @@ def main():
             train_bits, ratio_loss, train_chunk = np.mean(recent, axis=0)
             val_bits, val_chunk, cuts_now = evaluate(model, val, args.chunk)
             history.append({"step": step, "train_bits": float(train_bits), "ratio_loss": float(ratio_loss), "train_chunk": float(train_chunk),
-                            "val_bits": val_bits, "val_chunk": val_chunk, "seconds_per_step": seconds_per_step})
+                            "val_bits": val_bits, "val_chunk": float(val_chunk), "seconds_per_step": seconds_per_step})
             print("step {step:>6}  train {train_bits:.4f}  validation {val_bits:.4f}  ratio loss {ratio_loss:.3f}  "
                   "chunk length {val_chunk:.2f}  {seconds_per_step:.3f} s/step".format(**history[-1]), flush=True)
             checkpoint.parent.mkdir(exist_ok=True)
-            torch.save({"model": model.state_dict(), "optimizer": optimizer.state_dict(), "step": step, "history": history, "chunk": args.chunk}, checkpoint)
+            state = {"model": model.state_dict(), "optimizer": optimizer.state_dict(), "step": step, "history": history, "chunk": args.chunk}
+            torch.save(state, checkpoint)
+            best = min(history, key=lambda row: row["val_bits"])
+            if best["step"] == step or not best_checkpoint.exists():
+                torch.save(state, best_checkpoint)  # the best so far on validation; later steps may overfit
             log.parent.mkdir(exist_ok=True)
             with log.open("w", newline="") as file:
                 writer = csv.DictWriter(file, fieldnames=history[0].keys())
                 writer.writeheader()
                 writer.writerows(history)
-            saved_cuts[f"step_{step:06d}"] = cuts_now  # so we can see later when, if ever, the cuts settle on beats
+            saved_cuts[f"step_{step:06d}"] = cuts_now[:KEEP_CUTS_FOR]  # so we can see later when, if ever, the cuts settle on beats
             np.savez_compressed(cuts_file, **saved_cuts)
             recent, started = [], time.time()
+            if args.patience and step - best["step"] >= args.patience * EVAL_EVERY:
+                print(f"stopping: no better validation loss since step {best['step']}", flush=True)
+                break
+
+    # The model to report is the best one on validation. The test fold is touched only here.
+    best_state = torch.load(best_checkpoint, map_location=DEVICE, weights_only=False)
+    model.load_state_dict(best_state["model"])
+    val_bits, val_chunk, val_cuts = evaluate(model, val, args.chunk)
+    test_bits, test_chunk, test_cuts = evaluate(model, test, args.chunk)
+    np.savez_compressed(best_file, step=best_state["step"], val_bits=val_bits, test_bits=test_bits,
+                        val_cuts=val_cuts, val_ecg_id=ecg_id[fold == VAL_FOLD], test_cuts=test_cuts, test_ecg_id=ecg_id[fold == TEST_FOLD])
+    print(f"best step {best_state['step']}: validation {val_bits:.4f} (chunk {val_chunk:.2f}), test {test_bits:.4f} (chunk {test_chunk:.2f})", flush=True)
 
 
 if __name__ == "__main__":
