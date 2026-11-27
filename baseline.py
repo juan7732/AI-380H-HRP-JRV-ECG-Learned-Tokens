@@ -32,6 +32,7 @@ BATCH = 64
 LEARNING_RATE = 5e-4
 WARMUP_STEPS = 200
 EVAL_EVERY = 200
+EVAL_BATCH = 64     # recordings per pass when measuring. Was 256 on Nov 26; with 1,024 scores per sample that needs too much GPU memory when many runs share a card
 
 
 class Block(nn.Module):
@@ -84,8 +85,8 @@ def evaluate(model, levels):
     """Average bits per sample over a whole set of recordings."""
     model.eval()
     total = 0.0
-    for start in range(0, len(levels), 256):
-        batch = levels[start : start + 256].long()
+    for start in range(0, len(levels), EVAL_BATCH):
+        batch = levels[start : start + EVAL_BATCH].long()
         total += loss_in_bits(model, batch).item() * len(batch)
     model.train()
     return total / len(levels)
@@ -152,8 +153,10 @@ def main():
     parser.add_argument("--layers", type=int, default=LAYERS)
     parser.add_argument("--encoding", default="1024", choices=list(ENCODINGS))
     parser.add_argument("--seed", type=int, default=0, help="sets the starting weights and the order of the batches")
+    parser.add_argument("--eval-every", type=int, default=EVAL_EVERY, help="steps between evaluations. With twelve leads the validation set is twelve times larger, so evaluate less often")
     parser.add_argument("--steps", type=int, default=2000, help="train until this step")
     parser.add_argument("--patience", type=int, default=0, help="stop after this many evaluations without a better validation loss (0: never)")
+    parser.add_argument("--hours", type=float, default=0, help="stop training after this many hours and finish as usual from the best checkpoint (0: no limit). For runs left unattended")
     parser.add_argument("--resume", action="store_true", help="continue from the saved checkpoint")
     args = parser.parse_args()
     checkpoint, best_checkpoint, log = Path(f"checkpoints/{args.name}.pt"), Path(f"checkpoints/{args.name}-best.pt"), Path(f"runs/{args.name}.csv")
@@ -181,7 +184,7 @@ def main():
     print(f"{sum(p.numel() for p in model.parameters()):,} parameters on {device}; encoding {args.encoding}, seed {args.seed}; {len(train)} training and {len(val)} validation recordings", flush=True)
 
     torch.manual_seed(args.seed * 1_000_000 + step)  # the order of the batches. A resumed run draws different batches from the ones already seen
-    recent, started = [], time.time()
+    recent, started, began = [], time.time(), time.time()
     while step < args.steps:
         for group in optimizer.param_groups:
             group["lr"] = LEARNING_RATE * min(1.0, (step + 1) / WARMUP_STEPS)
@@ -194,7 +197,7 @@ def main():
         recent.append(loss.item())
         step += 1
 
-        if step % EVAL_EVERY == 0 or step == args.steps:
+        if step % args.eval_every == 0 or step == args.steps:
             seconds_per_step = (time.time() - started) / len(recent)
             history.append({"step": step, "train_bits": float(np.mean(recent)), "val_bits": evaluate(model, val), "seconds_per_step": seconds_per_step})
             print("step {step:>5}  train {train_bits:.4f}  validation {val_bits:.4f}  {seconds_per_step:.3f} s/step".format(**history[-1]), flush=True)
@@ -210,8 +213,11 @@ def main():
                 writer.writeheader()
                 writer.writerows(history)
             recent, started = [], time.time()
-            if args.patience and step - best["step"] >= args.patience * EVAL_EVERY:
+            if args.patience and step - best["step"] >= args.patience * args.eval_every:
                 print(f"stopping: no better validation loss since step {best['step']}", flush=True)
+                break
+            if args.hours and time.time() - began > args.hours * 3600:
+                print(f"stopping: the time limit of {args.hours} hours was reached at step {step}", flush=True)
                 break
 
     # The model to report is the best one on validation. The test fold is touched only here.

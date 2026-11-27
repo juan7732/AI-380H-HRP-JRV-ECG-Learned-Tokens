@@ -2,6 +2,71 @@
 
 Dated record of what was tried, what failed and what changed. Newest first.
 
+## 2026-11-27 · The diagnosis probe: the models learned something about conditions, and learned cuts add nothing to it
+
+**What this entry covers.** Step 1 of the order of work agreed on Nov 27: the diagnosis probe (issue #15) on the ten models trained on Nov 26 (256 levels, lead II, one run each). Steps 2 and 3 follow below as they finish.
+
+**The design, as the author approved it.** Each trained model is frozen. Every recording goes through it once and becomes one vector. A logistic regression per class learns the five diagnostic classes from those vectors. Code: `probe.py`.
+
+| Choice | What was done |
+|---|---|
+| Labels | The five diagnostic classes of PTB-XL: NORM, MI, STTC, CD, HYP. A recording has a class if any of its statements belongs to it, whatever likelihood is written next to it (in the dataset paper a likelihood of 0 means none was recorded). This is how the dataset's example script builds them |
+| Recordings | The 411 with no diagnostic class are left out, as the benchmark paper did ("we select only samples with at least one label"). 17,084 to fit, 2,146 to choose, 2,158 to report |
+| Vector per sample | The last layer before the output layer, averaged over the 999 samples. Every model has it |
+| Vector per chunk | Chunked models only: what the inner network hands back to the outer layers, one vector per chunk, averaged over the chunks. Also computed with each chunk counted by its length |
+| Classifier | Logistic regression on standardised vectors; one strength of regularisation per model, chosen from 0.01, 0.1, 1, 10 on fold 9 |
+| Score | AUROC per class and their average on fold 10. Intervals from redrawing the test recordings 1,000 times. Learned against fixed is compared on the same redraws, so the interval is on the difference |
+| References | Each network with fresh starting weights; a classifier on five plain numbers per recording (heart rate, variation of the beat-to-beat interval, R peak height, QRS width, spread of the signal); vectors of pure noise as a check of the script |
+
+**What the author changed or decided.**
+
+- He asked for the design in plainer terms before agreeing; the explanation given is in the session's turn log.
+- **He chose not to fix beforehand what size of difference counts as "learning the cuts helps".** His words: see the output first and understand if there is any relative gain. So the reading below is a first look, with eight comparisons made at once; the three seeds of step 2 are what would confirm or undo it.
+- Weighting by chunk length: both versions computed, as proposed.
+
+**Corrections the session made to the proposal it was handed.** The interval is on the paired difference, not on each model. The inner network is 384 wide but hands back only its first 256 numbers (`hnet.py`, `hidden_states[..., :D]`), and those are what is averaged. Recordings with fewer chunks are padded with leftover vectors, which are left out. "Starting weights" are fresh ones: the Nov 26 runs were not seeded, so their own are gone.
+
+**Result: yardsticks.** Average AUROC over the five classes, test fold.
+
+| What | Average AUROC |
+|---|---|
+| Pure noise | 0.503 |
+| Five plain numbers, no model | 0.680 |
+| Untrained plain models | 0.695 and 0.698 |
+| Untrained fixed-cut models (4, 8, 16, 32) | 0.709, 0.695, 0.687, 0.670 |
+| Untrained H-Net | 0.728 per chunk, 0.739 per sample |
+| Trained models, vector per sample | 0.832 to 0.840 |
+| Benchmark paper's best single model (twelve leads, trained on the labels; not comparable) | 0.930 |
+
+**Result: learned cuts against fixed cuts.** Average AUROC; the difference is learned minus fixed with its 95% interval.
+
+| Chunk length | Per chunk: learned | fixed | difference | Per sample: learned | fixed | difference |
+|---|---|---|---|---|---|---|
+| 4 | 0.834 | 0.835 | -0.002 (-0.008 to +0.005) | 0.832 | 0.839 | -0.007 (-0.012 to -0.001) |
+| 8 | 0.826 | 0.823 | +0.003 (-0.004 to +0.011) | 0.840 | 0.839 | +0.001 (-0.004 to +0.006) |
+| 16 | 0.787 | 0.814 | -0.027 (-0.038 to -0.016) | 0.837 | 0.836 | +0.001 (-0.004 to +0.007) |
+| 32 | 0.791 | 0.781 | +0.010 (-0.002 to +0.023) | 0.834 | 0.839 | -0.004 (-0.010 to +0.001) |
+
+Plain models, vector per sample: 0.836 (small) and 0.839 (H-Net's size). Per class, for the plain model at H-Net's size: NORM 0.889, MI 0.799, STTC 0.867, CD 0.846, HYP 0.793. Every row is in `runs/batch2/probe-scores.csv` and `probe-pairs.csv`.
+
+- **Training on the signal alone teaches the models something about conditions.** Trained models score about 0.14 above their untrained twins and 0.16 above the five plain numbers, without having seen a label.
+- **Learning the cuts adds nothing to it in these runs.** Per sample, all ten models are between 0.832 and 0.840. Per chunk, learned cuts are ahead at 32 (by 0.010, the interval reaches zero), behind at 16 (by 0.027, the interval does not), and level at 4 and 8.
+- **Weighting chunks by length changes nothing:** within 0.001 of the plain average in every row.
+- **The vector per chunk is weaker than the vector per sample at long chunks** (0.78 to 0.81 at 16 and 32 against 0.83 to 0.84). Not tested why. One candidate: the average is over about 30 or 60 vectors, each taken at a single position, against 999.
+- The untrained H-Net scores higher than the untrained fixed-cut models. Untrained, it cuts about every 2.6 samples, so its nearest fixed twin would be a chunk length of 3, which was not run. Not a finding about learned cuts.
+
+**What this does to the four outcomes written down before any code.** The evidence so far is for "the cuts fall on heartbeats and that does not help": not for prediction (Nov 26) and not for recognising conditions (today). Both rest on one run per model on one lead.
+
+**Checks.** A reloaded checkpoint reproduces the cuts saved on Nov 26: 1 position of 511,488 differs for the target-32 model, none for fixed cuts every 16. The chosen regularisation was often the smallest of the four, so smaller ones were tried on fold 9 for four of the vector sets: 0.001 and 0.0001 are worse in each, so the range was not too short.
+
+**Limits.** One run per model: the intervals cover the draw of test recordings, not what a different seed would give. Lead II only. A linear classifier on an average over time; a probe that looked at beats one at a time might see what an average hides. The plain-numbers reference uses marks made by software.
+
+**Errors and dead ends.**
+
+- `probe.py vectors --untrained <files>` failed: with the option before the list of files, the argument parser rejected the files. Fixed by parsing options and files in any order.
+- Copying the 44 MB data file to the rented machine stalled at 1 MB (the upload ran at about 150 KB a second). A compressed copy (12 MB) went through.
+- The design message was too technical for the author on first reading, and mixed up "average" and "weighted" in a way that made vector (b) sound weighted. It is not.
+
 ## 2026-11-26, night · Stage 1 results on the test fold: the cuts fall on the heartbeats, and that does not improve prediction
 
 **What ran.** Thirteen models side by side on one H200, each trained until its validation loss had not improved for 1,200 steps, keeping the checkpoint that was best on validation (`run_batch.sh`). The test fold was used once per model, from that checkpoint. One run per model.

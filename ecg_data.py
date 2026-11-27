@@ -3,6 +3,7 @@
     ./download_data.sh ptb-xl ptb-xl-plus      fetch the datasets (once)
     uv run python ecg_data.py                  build data/encoded/
     uv run python ecg_data.py --figures        build, then draw the check figures into figures/
+    uv run python ecg_data.py --12leads        build, and also encode all twelve leads (for the pooled-leads runs)
 
 Everything built here goes into data/, which is git-ignored. Other scripts import
 encode, decode and load_encoded from this file.
@@ -32,6 +33,7 @@ ENCODINGS = {
     "1024": (1024, "lead2_100hz_1024.npz"),     # the main one
     "256": (256, "lead2_100hz.npz"),            # the Nov 26 results: same step, -2 mV to +1.984 mV
     "curved": (256, "lead2_100hz_curved.npz"),  # the curved scale tried on Nov 26
+    "12leads": (1024, "leads12_100hz_1024.npz"),  # all twelve leads on the main scale, each lead its own sequence
 }
 
 # The split recommended by the dataset paper (Wagner et al. 2020).
@@ -82,6 +84,14 @@ def load_signals(table):
     return signals
 
 
+def load_all_leads(table):
+    """All twelve leads of every recording in the table, in millivolts. Shape: (recordings, 12, 1000). About a minute."""
+    signals = np.empty((len(table), 12, 10 * RATE), dtype=np.float32)
+    for row, name in enumerate(table.filename_lr):
+        signals[row] = wfdb.rdsamp(str(PTBXL / name))[0].T  # the file has samples down and leads across
+    return signals
+
+
 def fiducial_points(ecg_id):
     """The marks PTB-XL+ gives for one recording on lead II, found by the ECGdeli software.
 
@@ -114,6 +124,11 @@ def build():
     without_marks = [ecg_id for ecg_id, p in points.items() if "R peak" not in p]
     print(f"recordings {len(table)}, patients {table.patient_id.nunique()}")
     print(f"train {table.strat_fold.isin(TRAIN_FOLDS).sum()}, validation {(table.strat_fold == VAL_FOLD).sum()}, test {(table.strat_fold == TEST_FOLD).sum()}")
+    if "--12leads" in sys.argv:
+        leads = load_all_leads(table)
+        clipped = (leads < decode(0)) | (leads > decode(LEVELS - 1))
+        np.savez_compressed(OUT / ENCODINGS["12leads"][1], levels=encode(leads), lead_names=wfdb.rdheader(str(PTBXL / table.filename_lr.iloc[0])).sig_name, **ids)
+        print(f"twelve leads, {LEVELS} levels: clipped {clipped.mean() * 100:.5f}% of samples, in {clipped.any(axis=(1, 2)).sum()} recordings ({clipped.any(axis=(1, 2)).mean() * 100:.2f}%)")
     for levels in [1024, 256]:
         error = np.abs(decode(encode(signals, levels), levels) - signals)
         clipped = (signals < decode(0, levels)) | (signals > decode(levels - 1, levels))
@@ -132,7 +147,13 @@ def load_encoded(encoding="1024"):
     """
     saved = np.load(OUT / ENCODINGS[encoding][1])
     points = {int(ecg_id): p for ecg_id, p in json.loads((OUT / "fiducial_points.json").read_text()).items()}
-    return saved["levels"], saved["ecg_id"], saved["fold"], points
+    levels, ecg_id, fold = saved["levels"], saved["ecg_id"], saved["fold"]
+    if levels.ndim == 3:
+        # Twelve leads, saved as (recordings, 12, 1000). Each lead becomes a sequence of its own: row 12 * r + k is
+        # lead k of recording r, and the recording's id and fold are repeated for its twelve rows. The marks returned are lead II's.
+        leads = levels.shape[1]
+        levels, ecg_id, fold = levels.reshape(-1, levels.shape[2]), np.repeat(ecg_id, leads), np.repeat(fold, leads)
+    return levels, ecg_id, fold, points
 
 
 # ---------------------------------------------------------------------------

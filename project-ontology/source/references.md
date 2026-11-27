@@ -33,7 +33,7 @@ Every source the project relies on, in one list. Last updated Nov 25, 2026.
 
 | Source | Mark |
 |---|---|
-| Strodthoff N, Wagner P, Schaeffter T, Samek W. "Deep Learning for ECG Analysis: Benchmarks and Insights from PTB-XL." arXiv:2004.13701 (2020). The benchmark for the dataset. | [checked] |
+| Strodthoff N, Wagner P, Schaeffter T, Samek W. "Deep Learning for ECG Analysis: Benchmarks and Insights from PTB-XL." arXiv:2004.13701 (2020). The benchmark for the dataset. | [read] for how recordings are selected per task and for Table II (Nov 27, 2026); the rest [checked]. arXiv non-exclusive licence, so the PDF is kept in `local-only/` |
 | Tahery S, Akhlaghi FH, Amirsoleimani T. "HeartBERT: A Self-Supervised ECG Embedding Model for Efficient and Effective Medical Signal Analysis." arXiv:2411.11896 (2024) | [checked] |
 | McKeen K, Masood S, Toma A, Rubin B, et al. "ECG-FM: An Open Electrocardiogram Foundation Model." arXiv:2408.05178 (2024) | [checked] |
 

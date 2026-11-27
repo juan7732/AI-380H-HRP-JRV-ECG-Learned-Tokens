@@ -1,6 +1,7 @@
 """Do the cuts fall on heartbeats? The project's main measure (issues #13 and #14).
 
-    uv run python boundary_alignment.py runs/cloud/*-best.npz
+    uv run python boundary_alignment.py runs/batch3/*-best.npz
+    uv run python boundary_alignment.py --encoding 256 runs/batch2/*-best.npz      the runs of Nov 26
 
 Each file comes from train_hnet.py: the cuts a model made on every test recording, from the checkpoint
 that was best on validation. For every run this prints and saves two numbers:
@@ -18,10 +19,10 @@ and for one rule that does look at the signal but has learned nothing:
   jumps      at the largest sample-to-sample changes in that recording
 
 The beat mark is the R peak, and separately the start of the QRS complex. Both come from PTB-XL+ (lead II).
-Writes runs/boundary-alignment.csv.
+Writes boundary-alignment.csv next to the first file given. results_table.py averages these rows over seeds.
 """
 
-import sys
+import argparse
 from pathlib import Path
 
 import numpy as np
@@ -71,12 +72,13 @@ def at_largest_jumps(counts, jump):
     return cuts
 
 
-def main():
-    levels, all_ids, _, points = load_encoded()
+def measure(paths, encoding="1024"):
+    """One row per run and kind of mark. encoding says which signal the largest-jumps rule looks at: the one the runs were trained on."""
+    levels, all_ids, _, points = load_encoded(encoding)
     row_of = {int(ecg_id): row for row, ecg_id in enumerate(all_ids)}
     rng = np.random.default_rng(0)
     rows = []
-    for path in sorted(sys.argv[1:]):
+    for path in sorted(paths):
         saved = np.load(path)
         cuts, ids = saved["test_cuts"].copy(), saved["test_ecg_id"]
         cuts[:, 0] = False  # every recording starts with a cut by definition; it says nothing about the signal
@@ -93,11 +95,15 @@ def main():
             jump = np.abs(np.diff(signal, axis=1, prepend=signal[:, :1]))  # how far each sample is from the one before
             row["near, jumps"], row["reached, jumps"] = np.round(near_and_reached(at_largest_jumps(counts, jump), marks), 1)
             rows.append(row)
-    table = pd.DataFrame(rows)[["run", "best step", "test bits", "samples per cut", "mark", "near", "near, even", "near, random", "near, jumps", "reached", "reached, even", "reached, random", "reached, jumps"]]
-    print(f"test fold, {len(ids)} recordings, tolerance {TOLERANCE} samples ({TOLERANCE * 10} ms). All numbers except the first four columns are percentages.")
-    print(table.to_string(index=False))
-    table.to_csv("runs/boundary-alignment.csv", index=False)
+    return pd.DataFrame(rows)[["run", "best step", "test bits", "samples per cut", "mark", "near", "near, even", "near, random", "near, jumps", "reached", "reached, even", "reached, random", "reached, jumps"]]
 
 
 if __name__ == "__main__":
-    main()
+    parser = argparse.ArgumentParser()
+    parser.add_argument("files", nargs="+", help="the -best.npz files written by train_hnet.py")
+    parser.add_argument("--encoding", default="1024", help="the encoding the runs were trained on: 1024, 256 or curved")
+    args = parser.parse_intermixed_args()
+    table = measure(args.files, args.encoding)
+    print(f"test fold, tolerance {TOLERANCE} samples ({TOLERANCE * 10} ms). All numbers except the first four columns are percentages.")
+    print(table.to_string(index=False))
+    table.to_csv(Path(args.files[0]).parent / "boundary-alignment.csv", index=False)
