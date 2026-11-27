@@ -73,6 +73,61 @@ class FixedCuts(torch.nn.Module):
         )
 
 
+BEAT_FLAG = 4096  # added to a sample's level to say "an R peak mark is here". Taken off again before the model sees the sample
+
+
+def flag_beats(levels, ecg_id, points):
+    """For --cuts marks: a copy of the levels with BEAT_FLAG added at every R peak mark, so the marks travel with the samples."""
+    flagged = levels.copy()
+    for row, recording in enumerate(ecg_id):
+        peaks = np.array(points[int(recording)].get("R peak", []), dtype=int)
+        flagged[row, peaks[peaks < levels.shape[1]]] += BEAT_FLAG
+    return flagged
+
+
+class GivenCuts(torch.nn.Module):
+    """Stands in for a chunking step when the cuts come from outside the model (--cuts marks): the beat detector's marks.
+
+    give_cuts() sets `cut` before every pass. Nothing here is learned.
+    """
+
+    cut = None
+
+    def forward(self, hidden_states, cu_seqlens=None, mask=None, inference_params=None):
+        batch, length, _ = hidden_states.shape
+        cut = self.cut if mask is None else self.cut & mask
+        probability = cut.float()
+        return RoutingModuleOutput(
+            boundary_prob=torch.stack((1 - probability, probability), dim=-1),
+            boundary_mask=cut,
+            selected_probs=torch.ones(batch, length, 1, device=hidden_states.device),
+        )
+
+
+def give_cuts(model, batch, every):
+    """For a model built with --cuts marks: take the beat flags off the batch and tell both chunking steps where to cut.
+
+    First stage: a cut at every R peak mark, and every `every` samples counted from the mark (from the start of the
+    recording until the first mark). Second stage: a cut at every R peak mark, so one chunk is one beat, from one
+    R peak to the next. For any other model this returns the batch untouched.
+    """
+    first, second = model.backbone.routing_module, getattr(model.backbone.main_network, "routing_module", None)
+    if not isinstance(first, GivenCuts):
+        return batch
+    beats = (batch >= BEAT_FLAG)[:, :-1]  # the model's inputs are all samples but the last
+    batch = batch % BEAT_FLAG
+    position = torch.arange(beats.shape[1], device=batch.device).expand_as(beats)
+    last_mark = torch.where(beats, position, 0).cummax(dim=1).values  # the position of the latest mark so far, 0 before the first
+    first.cut = (position - last_mark) % every == 0
+    # The second stage answers per first-stage chunk. Number the chunks along each recording; a chunk is a beat's first if it starts on a mark.
+    which_chunk = first.cut.long().cumsum(dim=1) - 1
+    second.cut = torch.zeros(len(batch), int(which_chunk.max()) + 1, dtype=torch.bool, device=batch.device)
+    rows, columns = torch.nonzero(beats, as_tuple=True)
+    second.cut[rows, which_chunk[rows, columns]] = True
+    second.cut[:, 0] = True  # a recording's first chunk always starts a chunk of the second stage
+    return batch
+
+
 class GapSignal(torch.nn.Module):
     """Tells the layers that run on chunks how much time passed between cuts (added Nov 27, 2026; not part of H-Net).
 
@@ -142,6 +197,8 @@ def build_model(cuts, chunk, levels=LEVELS, scale=1, gaps=False):
         for every in chunk:  # the outer stage first, then the one inside it
             stage.routing_module = FixedCuts(int(every))
             stage = stage.main_network
+    if cuts == "marks":  # two stages only: see give_cuts
+        model.backbone.routing_module, model.backbone.main_network.routing_module = GivenCuts(), GivenCuts()
     multipliers = LR_MULTIPLIERS[len(chunk)]
     model.apply_lr_multiplier(multipliers)
     if gaps:
@@ -161,6 +218,8 @@ def ratio_loss(router, target, real):
     stage the rows are padded to a common length, and the released function counts the padding as positions with
     no cut, which pushes the model to cut more often than its target. With no padding the two give the same number.
     """
+    if target <= 1:  # a cut at every sample (--cuts fixed --chunk 1): there is no ratio to hold, and the formula below would divide by zero
+        return torch.zeros((), device=real.device)
     cut = router.boundary_mask[real].float().mean()             # share of positions where the model cut
     wanted = router.boundary_prob[..., -1][real].float().mean()  # the average probability of a cut that it gave
     return ((1 - cut) * (1 - wanted) + cut * wanted * (target - 1)) * target / (target - 1)
@@ -171,6 +230,7 @@ def run_model(model, batch, chunk):
 
     Each array of cuts has one True or False per input sample: True means a new chunk of that stage starts there.
     """
+    batch = give_cuts(model, batch, chunk[0])  # does something only with --cuts marks
     inputs, targets = batch[:, :-1], batch[:, 1:]
     everything_is_real = torch.ones_like(inputs, dtype=torch.bool)  # no padding: every recording has the same length
     with torch.autocast("cuda", dtype=torch.bfloat16):
@@ -212,7 +272,7 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--name", required=True, help="name of the run, used for its files")
     parser.add_argument("--chunk", type=float, nargs="+", required=True, help="target chunk length. One number: one stage, in samples. Two numbers: two stages, the second counted in first-stage chunks")
-    parser.add_argument("--cuts", default="learned", choices=["learned", "fixed"], help="learned: H-Net chooses. fixed: one every --chunk samples")
+    parser.add_argument("--cuts", default="learned", choices=["learned", "fixed", "marks"], help="learned: H-Net chooses. fixed: one every --chunk samples. marks: at the R peak marks of a beat detector (two stages; see give_cuts)")
     parser.add_argument("--encoding", default="1024", choices=list(ENCODINGS))
     parser.add_argument("--seed", type=int, default=0, help="sets the starting weights and the order of the batches")
     parser.add_argument("--order-seed", type=int, default=None, help="sets the order of the batches only (default: the same as --seed). With --seed this separates the two")
@@ -228,7 +288,9 @@ def main():
     checkpoint, best_checkpoint = Path(f"checkpoints/{args.name}.pt"), Path(f"checkpoints/{args.name}-best.pt")
     log, cuts_file, best_file = Path(f"runs/{args.name}.csv"), Path(f"runs/{args.name}-cuts.npz"), Path(f"runs/{args.name}-best.npz")
 
-    levels, ecg_id, fold, _ = load_encoded(args.encoding)
+    levels, ecg_id, fold, points = load_encoded(args.encoding)
+    if args.cuts == "marks":
+        levels = flag_beats(levels, ecg_id, points)
     train = torch.from_numpy(levels[np.isin(fold, TRAIN_FOLDS)]).to(DEVICE)
     val = torch.from_numpy(levels[fold == VAL_FOLD]).to(DEVICE)
     test = torch.from_numpy(levels[fold == TEST_FOLD]).to(DEVICE)

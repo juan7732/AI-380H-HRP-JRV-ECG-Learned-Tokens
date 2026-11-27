@@ -20,18 +20,15 @@ start() {  # start <GB of free memory wanted> <done file, or - for none> <log na
   sleep 300  # a run's memory grows over its first minutes; the next one is not started until it has settled
 }
 old=/workspace/ecg2/checkpoints  # last night's twelve-lead models
-start 28 - leads-x1-hnet-c32 $old/leads-x1-hnet-c32-best.pt
-start 28 - leads-x1-fixed-c32 $old/leads-x1-fixed-c32-best.pt
-start 38 - leads-x2-hnet-c16 $old/leads-x2-hnet-c16-best.pt
-# This afternoon's models: the small two-stage pair with three seeds, then the pair trained with more data at two sizes.
-for run in leads-x1-hnet-c8x10 leads-x1-fixed-c8x10; do start 28 LEADS-DONE-leads-x1-8x10 $run checkpoints/$run-best.pt; done
-for run in leads-x1-hnet-c8x10-s2 leads-x1-fixed-c8x10-s2; do start 28 LEADS-DONE-leads-x1-s2-16-8x10 $run checkpoints/$run-best.pt; done
+# Already done by an earlier version of this list, at about 4 PM: leads-x1-hnet-c32, leads-x1-fixed-c32, leads-x2-hnet-c16.
+# The order below is the order in which the models finish training, so the card is not left idle waiting for one of them.
 for run in leads-x1-hnet-c8x10-s3 leads-x1-fixed-c8x10-s3; do start 28 LEADS-DONE-leads-x1-s3-8x10 $run checkpoints/$run-best.pt; done
+start 28 - leads-x1-hnet-c32-scratch --scratch $old/leads-x1-hnet-c32-best.pt  # the small learned model from fresh weights
+start 28 - leads-x1-hnet-c16 $old/leads-x1-hnet-c16-best.pt
+start 28 LEADS-DONE-leads-x1-8x10 leads-x1-fixed-c8x10 checkpoints/leads-x1-fixed-c8x10-best.pt  # its learned twin, leads-x1-hnet-c8x10, was started at 5:07 PM by the earlier list
+for run in leads-x1-hnet-c8x10-s2 leads-x1-fixed-c8x10-s2; do start 28 LEADS-DONE-leads-x1-s2-16-8x10 $run checkpoints/$run-best.pt; done
 for run in more-x1-hnet-c8x10 more-x1-fixed-c8x10; do start 28 LEADS-DONE-more-x1-8x10 $run checkpoints/$run-best.pt; done
 for run in more-x2-hnet-c8x10 more-x2-fixed-c8x10; do start 38 LEADS-DONE-more-x2-8x10 $run checkpoints/$run-best.pt; done
-# Last, because they matter least: the small learned model from fresh weights, and the small learned model at target 16.
-start 28 - leads-x1-hnet-c32-scratch --scratch $old/leads-x1-hnet-c32-best.pt
-start 28 - leads-x1-hnet-c16 $old/leads-x1-hnet-c16-best.pt
 wait
 date -u > runs/FINETUNE-QUEUE-DONE
 sleep 600

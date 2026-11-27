@@ -82,13 +82,15 @@ def vectors(args):
         saved = torch.load(path, map_location=device, weights_only=False)
         settings = settings_of(path, saved)
         encoding = settings["encoding"].replace("+more", "")  # a model trained with extra recordings is probed on PTB-XL's only
-        levels, ecg_id, _, _ = load_encoded(encoding)
+        levels, ecg_id, _, points = load_encoded(encoding)
         how_many = ENCODINGS[encoding][0]
         chunked = settings.get("chunk") is not None  # plain models have no chunk setting
 
         torch.manual_seed(0)
         if chunked:
-            from train_hnet import build_model  # needs the H-Net code, which only the rented machine has
+            from train_hnet import build_model, flag_beats, give_cuts  # needs the H-Net code, which only the rented machine has
+            if settings.get("cuts") == "marks":
+                levels = flag_beats(levels, ecg_id, points)
             model = build_model(settings["cuts"], settings["chunk"], how_many, settings.get("scale", 1), settings.get("gaps", False))
         else:
             from baseline import PlainModel
@@ -121,7 +123,10 @@ def vectors(args):
 
         with torch.no_grad():
             for start in range(0, len(levels), 256):
-                batch = torch.from_numpy(levels[start : start + 256]).to(device).long()[:, :-1]  # 999 samples, as in training
+                batch = torch.from_numpy(levels[start : start + 256]).to(device).long()
+                if settings.get("cuts") == "marks":  # the beat detector's marks travel with the samples; this hands them to the model
+                    batch = give_cuts(model, batch, settings["chunk"][0])
+                batch = batch[:, :-1]  # 999 samples, as in training
                 if not chunked:
                     model(batch)
                 else:
