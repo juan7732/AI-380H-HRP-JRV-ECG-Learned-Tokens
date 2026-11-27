@@ -34,10 +34,11 @@ ENCODINGS = {
     "256": (256, "lead2_100hz.npz"),            # the Nov 26 results: same step, -2 mV to +1.984 mV
     "curved": (256, "lead2_100hz_curved.npz"),  # the curved scale tried on Nov 26
     "12leads": (1024, "leads12_100hz_1024.npz"),  # all twelve leads on the main scale, each lead its own sequence
+    "12leads+more": (1024, "leads12_100hz_1024.npz"),  # the same, with the recordings of more_data.py added to the training folds
 }
 
 # The split recommended by the dataset paper (Wagner et al. 2020).
-TRAIN_FOLDS = [1, 2, 3, 4, 5, 6, 7, 8]
+TRAIN_FOLDS = [0, 1, 2, 3, 4, 5, 6, 7, 8]  # fold 0 is not PTB-XL's: it marks recordings from other datasets (more_data.py), used for training only
 VAL_FOLD = 9
 TEST_FOLD = 10
 
@@ -92,13 +93,13 @@ def load_all_leads(table):
     return signals
 
 
-def fiducial_points(ecg_id):
-    """The marks PTB-XL+ gives for one recording on lead II, found by the ECGdeli software.
+def fiducial_points(ecg_id, lead=LEAD):
+    """The marks PTB-XL+ gives for one recording on one lead (lead II unless told otherwise), found by the ECGdeli software.
 
     Returns {kind: [positions]} with positions in samples at 100 per second, for example
     {"R peak": [23, 116, ...], "QRS onset": [17, 110, ...], ...}. Empty if PTB-XL+ has no file.
     """
-    path = FIDUCIALS / f"{ecg_id // 1000 * 1000:05d}" / f"{ecg_id:05d}_points_lead_{LEAD}"
+    path = FIDUCIALS / f"{ecg_id // 1000 * 1000:05d}" / f"{ecg_id:05d}_points_lead_{lead}"
     if not Path(f"{path}.atr").exists():
         return {}
     marks = wfdb.rdann(str(path), "atr")  # positions are at 500 samples per second
@@ -128,6 +129,10 @@ def build():
         leads = load_all_leads(table)
         clipped = (leads < decode(0)) | (leads > decode(LEVELS - 1))
         np.savez_compressed(OUT / ENCODINGS["12leads"][1], levels=encode(leads), lead_names=wfdb.rdheader(str(PTBXL / table.filename_lr.iloc[0])).sig_name, **ids)
+        lead_names = wfdb.rdheader(str(PTBXL / table.filename_lr.iloc[0])).sig_name
+        marks = {int(ecg_id): [fiducial_points(int(ecg_id), lead) for lead in lead_names] for ecg_id in table.ecg_id}  # one set of marks per lead, in the order of the leads
+        (OUT / "fiducial_points_12leads.json").write_text(json.dumps(marks))
+        print(f"twelve leads: marks for {sum(1 for m in marks.values() for lead in m if 'R peak' in lead)} of {12 * len(marks)} lead recordings")
         print(f"twelve leads, {LEVELS} levels: clipped {clipped.mean() * 100:.5f}% of samples, in {clipped.any(axis=(1, 2)).sum()} recordings ({clipped.any(axis=(1, 2)).mean() * 100:.2f}%)")
     for levels in [1024, 256]:
         error = np.abs(decode(encode(signals, levels), levels) - signals)
@@ -150,9 +155,20 @@ def load_encoded(encoding="1024"):
     levels, ecg_id, fold = saved["levels"], saved["ecg_id"], saved["fold"]
     if levels.ndim == 3:
         # Twelve leads, saved as (recordings, 12, 1000). Each lead becomes a sequence of its own: row 12 * r + k is
-        # lead k of recording r, and the recording's id and fold are repeated for its twelve rows. The marks returned are lead II's.
+        # lead k of recording r, and the recording's id and fold are repeated for its twelve rows.
         leads = levels.shape[1]
         levels, ecg_id, fold = levels.reshape(-1, levels.shape[2]), np.repeat(ecg_id, leads), np.repeat(fold, leads)
+        if (OUT / "fiducial_points_12leads.json").exists():
+            # The marks, one entry per row in the same order, so row r has its own lead's marks: a list here, not a dictionary by id.
+            by_recording = json.loads((OUT / "fiducial_points_12leads.json").read_text())
+            points = [lead_marks for recording in saved["ecg_id"] for lead_marks in by_recording[str(int(recording))]]
+    if encoding == "12leads+more":
+        # Recordings from other datasets, for training only: fold 0, and negative ids so they cannot be taken for PTB-XL's.
+        more = np.load(OUT / "more12_100hz_1024.npz")["levels"]  # (recordings, 12, 1000)
+        leads = more.shape[1]
+        levels = np.concatenate([levels, more.reshape(-1, more.shape[2])])
+        ecg_id = np.concatenate([ecg_id, np.repeat(-np.arange(1, len(more) + 1), leads)])
+        fold = np.concatenate([fold, np.zeros(len(more) * leads, dtype=fold.dtype)])
     return levels, ecg_id, fold, points
 
 

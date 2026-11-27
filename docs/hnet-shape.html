@@ -78,7 +78,7 @@ svg text.strong { fill: var(--ink); font-family: var(--sans); font-weight: 600; 
   <header>
     <span class="eyebrow">ECG Learned Tokens · the models</span>
     <h1>The Shape of H-Net</h1>
-    <p class="lede">The plain model works on all 999 samples of a recording from start to finish. H-Net squeezes the recording down to a few dozen pieces in the middle, and it chooses where each piece begins.</p>
+    <p class="lede">The plain model works on all 999 samples of a recording from start to finish. H-Net squeezes the recording down to a few dozen pieces in the middle, and it chooses where each piece begins. With two stages it squeezes twice: into small pieces, then into about one piece per heartbeat.</p>
   </header>
 
   <section aria-labelledby="strip-h">
@@ -90,25 +90,28 @@ svg text.strong { fill: var(--ink); font-family: var(--sans); font-weight: 600; 
       <button type="button" id="t16" data-target="16" aria-pressed="false">16</button>
       <button type="button" id="t32" data-target="32" aria-pressed="false">32</button>
       <span style="margin-left:6px">samples</span>
+      <span style="margin-left:10px">or in</span>
+      <button type="button" id="ttwo" data-target="two" aria-pressed="false">two stages</button>
     </div>
     <div class="panel">
       <div class="scroll"><svg id="strip" viewBox="0 0 1000 200" role="img" aria-label="Ten seconds of lead II with the model's cuts drawn as ticks below the trace and the R peaks as faint lines" style="min-width:560px"></svg></div>
       <div class="legend">
         <span><i class="swatch" style="background:var(--cut)"></i>a cut: a new chunk starts here</span>
+        <span id="legend-two" hidden><i class="swatch" style="background:var(--ink)"></i>a second-stage cut: a new large chunk starts here</span>
         <span><i class="swatch" style="background:var(--muted)"></i>R peak, from PTB-XL+ (the model never sees these)</span>
       </div>
       <div class="readout">
-        <div><b id="r-cuts"></b><span>cuts in this recording, so the main network works on this many positions, not 999</span></div>
-        <div><b id="r-near"></b><span>of all cuts fall within 50 ms of an R peak. Evenly spread cuts would score 14%</span></div>
+        <div><b id="r-cuts"></b><span id="r-cuts-label"></span></div>
+        <div><b id="r-near"></b><span id="r-near-label"></span></div>
         <div><b id="r-hit"></b><span id="r-hit-label"></span></div>
       </div>
     </div>
-    <p class="note">Real output: validation recording 10 of PTB-XL, lead II, cut by the four models trained on Nov 26, each at its best checkpoint. The percentages are a rough first count over 64 validation recordings, not the project's final measure.</p>
+    <p class="note">Real output: validation recording 10 of PTB-XL, lead II, cut by the four one-stage models trained on Nov 26 and by the two-stage model trained on Nov 27 (seed 2), each at its best checkpoint. For the one-stage models the percentages are a rough first count over 64 validation recordings; for the two-stage model they are the project's measure on the whole test fold. With three seeds the picture is less tidy than one run suggests: see the page "Where the Cuts Fall".</p>
   </section>
 
   <section aria-labelledby="shape-h">
-    <h2 id="shape-h">The two shapes, drawn to scale along the recording</h2>
-    <p>Width in this picture is the number of positions a stage works on. The plain model is the same width all the way down. H-Net narrows to one position per chunk, then widens again.</p>
+    <h2 id="shape-h">The shapes, drawn to scale along the recording</h2>
+    <p>Width in this picture is the number of positions a stage works on. The plain model is the same width all the way down. H-Net narrows to one position per chunk, then widens again. Choose "two stages" above and it narrows twice.</p>
     <div class="panel">
       <div class="scroll"><svg id="shape" viewBox="0 0 1000 590" role="img" aria-label="Two stacks of stages. The plain baseline keeps 999 positions through six Transformer layers. H-Net runs two Mamba layers at 999 positions, picks cuts, runs four Transformer layers on only the cut positions, spreads the result back to 999 positions, and runs two more Mamba layers" style="min-width:820px"></svg></div>
       <div class="legend">
@@ -139,18 +142,32 @@ svg text.strong { fill: var(--ink); font-family: var(--sans); font-weight: 600; 
         </ol>
       </div>
     </div>
+    <div class="stages" style="grid-template-columns:minmax(0,1fr)">
+      <div>
+        <h3>H-Net with two stages, 12.95 million parameters</h3>
+        <p class="note">The one-stage model with a middle level added. Steps 1, 2 and the last three are as above; these are the new ones, numbered as in the two-stage picture.</p>
+        <ol start="3">
+          <li><b>First chunking step.</b> As before, on the samples. It was trained to cut about every 8 samples, so it makes small pieces.</li>
+          <li><b>Middle level, one Mamba layer.</b> Reads the small pieces in order. It sees one list of numbers per piece and no longer sees samples.</li>
+          <li><b>Second chunking step.</b> The same comparison as the first, now between neighbouring pieces. It was trained to cut about every 10 pieces. It can only cut where the first step already cut.</li>
+          <li><b>Main network, four Transformer layers.</b> Works on the large pieces only: about a dozen positions for a ten-second recording, close to one per heartbeat.</li>
+          <li><b>Spread back out, twice.</b> First to the small pieces, through one more Mamba layer, then to the samples. At each step the detail from before the squeeze is added back.</li>
+        </ol>
+        <p class="note">Each chunking step has its own ratio loss with its own target. The released code's ratio loss miscounts in a second stage; the page "Two Stages of Cuts" shows the fault and the fix.</p>
+      </div>
+    </div>
   </section>
 
   <hr class="rule">
 
   <section aria-labelledby="loss-h">
     <h2 id="loss-h">What it is trained on</h2>
-    <p>Both models are trained to predict the next sample, scored in <b>bits per sample</b>: 8 is blind guessing among 256 levels, 0 is certainty. H-Net has one extra term, the <b>ratio loss</b>, with a small weight of 0.03. It does not say where to cut. It only pushes the share of positions that are cuts toward one in every 4, 8, 16 or 32, whichever target the run was given.</p>
+    <p>Both models are trained to predict the next sample, scored in <b>bits per sample</b>: 8 is blind guessing among 256 levels, 0 is certainty. H-Net has one extra term, the <b>ratio loss</b>, with a small weight of 0.03. It does not say where to cut. It only pushes the share of positions that are cuts toward one in every 4, 8, 16 or 32, whichever target the run was given. A two-stage model has one such term per stage. The models from Nov 27 on use 1,024 levels, so blind guessing is 10 bits for them.</p>
     <p>So where the cuts land is decided by one thing: which placement helps the model predict the next sample.</p>
   </section>
 
   <section aria-labelledby="runs-h">
-    <h2 id="runs-h">The four runs, each at its best checkpoint</h2>
+    <h2 id="runs-h">The runs, each at its best checkpoint</h2>
     <div class="scroll">
       <table>
         <thead><tr>
@@ -159,14 +176,14 @@ svg text.strong { fill: var(--ink); font-family: var(--sans); font-weight: 600; 
         <tbody id="rows"></tbody>
       </table>
     </div>
-    <p class="note">Three cautions. The loss comparison is not fair yet: H-Net has more than twice the parameters and different outer layers. Past these checkpoints the H-Nets overfit, and validation loss rises. And the last two columns only mean something where evenly spaced cuts would miss beats, which is at the targets of 16 and 32.</p>
+    <p class="note">Three cautions about the Nov 26 rows. The loss comparison there is not fair: H-Net has more than twice the parameters of that plain model and different outer layers. Past these checkpoints the H-Nets overfit, and validation loss rises. And the last two columns only mean something where evenly spaced cuts would miss beats, which is at the targets of 16 and 32. On Nov 27 every model was trained again with three seeds, on 1,024 levels, with plain models of matching size; those numbers are in the project's lab log and notebook. The two-stage row is one of those runs (seed 2), counted on the test fold; its "samples per chunk" is for the second stage.</p>
   </section>
 
   <p class="note">The stage descriptions follow the released H-Net code (github.com/goombalab/hnet, commit 3673fe1) and section 2 of Hwang, Wang and Gu, "Dynamic Chunking for End-to-End Hierarchical Sequence Modeling" (2025). The sizes of this small model (2, 4 and 2 layers; widths 256 and 384) are this project's choice. Recording and R peaks: PTB-XL 1.0.3 and PTB-XL+ (CC BY 4.0).</p>
 </div>
 
 <script>
-const D = {"ecg_id":10,"mv":[-0.109,-0.125,-0.141,-0.109,0.125,0.734,0.609,-0.109,-0.188,-0.094,-0.109,-0.094,-0.109,-0.094,-0.109,-0.094,-0.094,-0.094,-0.094,-0.094,-0.062,-0.047,-0.031,-0.016,0.016,0.062,0.078,0.109,0.125,0.125,0.141,0.047,0.0,-0.016,-0.047,-0.062,-0.078,-0.094,-0.094,-0.094,-0.078,-0.109,-0.109,-0.094,-0.094,-0.109,-0.109,-0.094,-0.094,-0.078,-0.078,-0.094,-0.078,-0.078,-0.078,-0.062,-0.078,-0.078,-0.078,-0.125,-0.109,-0.094,-0.094,-0.094,-0.078,-0.078,-0.078,-0.062,-0.031,-0.031,0.0,0.031,-0.047,-0.078,-0.078,-0.109,-0.109,-0.125,-0.109,-0.109,-0.109,-0.109,-0.109,-0.125,-0.109,0.219,0.812,0.531,-0.156,-0.156,-0.094,-0.094,-0.094,-0.125,-0.109,-0.094,-0.078,-0.078,-0.078,-0.062,-0.062,-0.047,-0.047,-0.031,-0.016,0.016,0.047,0.094,0.109,0.141,0.156,0.109,0.047,0.016,-0.016,-0.047,-0.031,-0.047,-0.078,-0.078,-0.062,-0.062,-0.062,-0.062,-0.062,-0.062,-0.094,-0.078,-0.062,-0.062,-0.047,-0.047,-0.031,-0.062,-0.047,-0.047,-0.062,-0.047,-0.047,-0.047,-0.031,-0.047,-0.047,-0.047,-0.047,-0.047,-0.047,-0.047,-0.031,-0.031,-0.031,0.016,0.031,0.031,0.031,0.016,0.016,0.016,-0.016,-0.031,-0.047,-0.047,-0.062,-0.062,-0.062,-0.047,-0.031,-0.062,-0.016,0.359,0.906,0.516,-0.125,-0.078,-0.047,-0.031,-0.031,-0.031,-0.016,-0.031,-0.016,-0.047,-0.047,-0.031,-0.031,-0.016,0.0,0.016,0.031,0.062,0.109,0.141,0.172,0.188,0.188,0.156,0.109,0.062,0.031,0.0,0.0,-0.016,-0.016,-0.016,-0.031,-0.031,-0.031,-0.031,-0.031,-0.031,-0.031,-0.031,-0.016,-0.016,0.0,-0.016,-0.031,-0.031,-0.031,-0.031,-0.016,-0.016,-0.016,-0.031,-0.031,-0.031,-0.031,-0.031,-0.031,-0.047,-0.031,-0.031,-0.031,-0.016,-0.031,-0.062,-0.047,-0.031,-0.031,-0.016,-0.047,-0.047,-0.016,0.016,0.031,0.031,0.031,0.031,0.016,0.0,-0.031,-0.047,-0.047,-0.047,-0.047,-0.047,-0.047,-0.047,-0.031,-0.047,-0.031,0.156,0.766,0.875,0.094,-0.141,-0.016,-0.047,-0.016,-0.031,-0.031,-0.031,-0.016,-0.016,-0.016,0.0,0.0,0.016,0.0,0.031,0.062,0.062,0.094,0.156,0.188,0.203,0.219,0.188,0.141,0.094,0.047,0.031,0.0,0.0,-0.016,-0.016,-0.031,-0.031,-0.047,-0.031,-0.031,-0.031,-0.031,-0.016,-0.016,-0.016,-0.016,0.0,-0.016,-0.016,-0.016,-0.016,-0.016,-0.016,-0.016,-0.031,-0.047,-0.047,-0.047,-0.047,-0.031,-0.047,-0.047,-0.047,-0.062,-0.047,-0.047,-0.031,-0.031,-0.031,-0.031,-0.031,-0.047,-0.062,-0.062,-0.062,-0.062,-0.047,-0.062,-0.047,-0.062,-0.047,-0.062,-0.047,0.0,0.031,0.031,0.016,0.016,-0.031,-0.047,-0.047,-0.062,-0.062,-0.078,-0.078,-0.078,-0.078,-0.078,-0.078,-0.062,0.016,0.422,0.969,0.469,-0.172,-0.078,-0.062,-0.062,-0.062,-0.078,-0.062,-0.062,-0.047,-0.062,-0.047,-0.047,-0.047,-0.031,-0.031,0.0,0.031,0.047,0.094,0.125,0.172,0.188,0.172,0.156,0.094,0.047,0.0,-0.031,-0.047,-0.047,-0.062,-0.062,-0.062,-0.062,-0.062,-0.062,-0.078,-0.078,-0.062,-0.062,-0.062,-0.062,-0.062,-0.062,-0.062,-0.062,-0.062,-0.062,-0.062,-0.062,-0.062,-0.078,-0.078,-0.078,-0.078,-0.078,-0.078,-0.078,-0.094,-0.078,-0.078,-0.078,-0.078,-0.078,-0.078,-0.078,-0.078,-0.078,-0.078,-0.078,-0.078,-0.078,-0.062,-0.062,-0.078,-0.078,-0.078,-0.062,-0.062,-0.062,-0.047,-0.016,0.0,0.0,-0.016,-0.047,-0.078,-0.078,-0.094,-0.109,-0.109,-0.125,-0.141,-0.141,-0.141,-0.141,-0.141,-0.016,0.516,0.828,0.141,-0.266,-0.141,-0.172,-0.156,-0.156,-0.156,-0.141,-0.141,-0.125,-0.141,-0.125,-0.125,-0.125,-0.125,-0.109,-0.078,-0.062,-0.031,0.0,0.047,0.062,0.094,0.078,0.031,-0.016,-0.062,-0.109,-0.141,-0.156,-0.172,-0.172,-0.172,-0.188,-0.203,-0.188,-0.188,-0.188,-0.188,-0.188,-0.188,-0.188,-0.172,-0.172,-0.172,-0.172,-0.172,-0.156,-0.156,-0.156,-0.172,-0.172,-0.172,-0.172,-0.172,-0.172,-0.172,-0.172,-0.188,-0.188,-0.188,-0.172,-0.172,-0.172,-0.172,-0.156,-0.156,-0.156,-0.141,-0.156,-0.188,-0.188,-0.188,-0.172,-0.172,-0.172,-0.156,-0.156,-0.156,-0.156,-0.125,-0.109,-0.109,-0.109,-0.109,-0.109,-0.125,-0.141,-0.156,-0.156,-0.156,-0.156,-0.156,-0.156,-0.156,-0.141,-0.156,-0.125,0.203,0.797,0.5,-0.219,-0.203,-0.156,-0.156,-0.141,-0.156,-0.141,-0.156,-0.141,-0.141,-0.125,-0.125,-0.125,-0.109,-0.109,-0.078,-0.047,-0.016,0.016,0.062,0.094,0.109,0.125,0.094,0.047,0.0,-0.047,-0.094,-0.109,-0.125,-0.125,-0.141,-0.141,-0.141,-0.156,-0.141,-0.141,-0.125,-0.125,-0.125,-0.109,-0.109,-0.109,-0.109,-0.109,-0.109,-0.109,-0.109,-0.109,-0.109,-0.109,-0.109,-0.109,-0.109,-0.109,-0.109,-0.109,-0.109,-0.109,-0.109,-0.109,-0.109,-0.109,-0.109,-0.094,-0.094,-0.094,-0.094,-0.094,-0.094,-0.094,-0.094,-0.094,-0.094,-0.078,-0.078,-0.078,-0.078,-0.062,-0.047,-0.031,0.0,0.0,0.0,-0.016,-0.062,-0.078,-0.078,-0.094,-0.094,-0.109,-0.109,-0.109,-0.109,-0.109,-0.125,-0.062,0.281,0.844,0.5,-0.188,-0.141,-0.109,-0.109,-0.078,-0.094,-0.078,-0.078,-0.062,-0.078,-0.062,-0.047,-0.047,-0.031,-0.031,0.0,0.016,0.047,0.078,0.125,0.156,0.172,0.156,0.156,0.125,0.062,0.016,-0.016,-0.047,-0.047,-0.062,-0.062,-0.062,-0.062,-0.062,-0.062,-0.047,-0.062,-0.047,-0.047,-0.047,-0.047,-0.047,-0.047,-0.047,-0.047,-0.047,-0.047,-0.031,-0.031,-0.031,-0.031,-0.031,-0.047,-0.047,-0.031,-0.047,-0.047,-0.047,-0.047,-0.031,-0.031,-0.031,-0.031,-0.031,-0.031,-0.031,-0.031,-0.031,-0.047,-0.047,-0.047,-0.047,-0.047,-0.047,-0.047,-0.031,-0.016,0.0,0.031,0.062,0.047,0.031,0.031,0.016,0.0,-0.031,-0.031,-0.047,-0.062,-0.047,-0.047,-0.031,-0.047,-0.031,0.125,0.672,0.859,0.125,-0.141,-0.016,-0.031,0.0,-0.016,0.0,0.0,0.0,0.0,0.0,0.016,0.016,0.016,0.031,0.047,0.062,0.094,0.141,0.172,0.219,0.234,0.25,0.25,0.203,0.156,0.109,0.062,0.047,0.031,0.016,0.016,0.016,0.0,0.0,0.0,0.0,0.016,0.016,0.016,0.016,0.016,0.016,0.016,0.031,0.031,0.031,0.031,0.031,0.031,0.031,0.031,0.031,0.031,0.031,0.031,0.031,0.031,0.031,0.031,0.031,0.031,0.031,0.031,0.031,0.031,0.031,0.047,0.047,0.047,0.047,0.047,0.047,0.062,0.094,0.125,0.141,0.141,0.141,0.109,0.078,0.062,0.047,0.062,0.047,0.062,0.047,0.047,0.062,0.031,0.062,0.312,0.922,0.75,0.062,0.031,0.078,0.078,0.094,0.062,0.094,0.078,0.094,0.094,0.094,0.094,0.094,0.109,0.125,0.141,0.156,0.188,0.219,0.266,0.297,0.328,0.312,0.297,0.266,0.219,0.172,0.141,0.125,0.109,0.094,0.094,0.094,0.094,0.094,0.094,0.094,0.078,0.109,0.109,0.109,0.109,0.109,0.109,0.109,0.109,0.109,0.109,0.109,0.109,0.109,0.109,0.109,0.109,0.109,0.109,0.109,0.109,0.109,0.109,0.109,0.109,0.109,0.109,0.109,0.109,0.109,0.125,0.141,0.172,0.203,0.203,0.172,0.156,0.141,0.141,0.125,0.109,0.109,0.109,0.094,0.094,0.094,0.109,0.109,0.312,0.906,0.844,0.141,0.031,0.125,0.125,0.141,0.109,0.125,0.109,0.125,0.141,0.141,0.141,0.141,0.141,0.188,0.203,0.203,0.219,0.266,0.297,0.344,0.359,0.359,0.344,0.297,0.25,0.234,0.188,0.172,0.156,0.141,0.141,0.125,0.125,0.125,0.109,0.125,0.141,0.141,0.141,0.141,0.141,0.125,0.125,0.125,0.125,0.125,0.125,0.125,0.125,0.125,0.125,0.125],"r_peaks":[6,87,170,263,363,464,565,664,763,857,945],"runs":{"4":{"step":4600,"val_bits":1.963,"chunk_val":4.08,"cuts":[0,5,6,8,23,24,25,26,27,28,31,61,68,69,70,71,72,85,86,87,89,104,105,106,107,108,110,128,137,150,152,153,169,170,173,176,186,188,189,190,191,192,193,220,230,233,236,238,239,243,244,245,261,263,265,279,281,282,283,284,285,345,346,363,366,380,381,382,383,384,386,416,423,439,442,444,447,448,463,464,466,467,469,483,484,485,486,487,488,508,518,521,522,523,524,525,526,527,528,529,530,533,539,540,541,542,559,560,561,562,564,565,567,582,583,584,585,586,587,613,614,615,616,617,618,619,620,621,622,623,624,625,626,627,628,629,630,631,632,636,637,638,639,640,641,642,647,648,659,660,661,664,665,667,681,682,683,684,685,716,717,720,721,722,728,729,736,737,742,743,744,745,746,747,763,765,769,781,782,783,785,808,831,838,839,840,841,842,843,855,856,857,859,874,875,876,877,878,880,925,926,927,928,929,930,944,945,947,961,962,963,964,965,967,968,990,991,994,995,996,997,998],"cuts_near_pct":23.0,"base_pct":14.0,"peaks_hit_pct":100.0,"even_hit_pct":100.0},"8":{"step":4600,"val_bits":1.963,"chunk_val":8.03,"cuts":[0,4,5,6,7,32,59,72,73,85,86,87,88,113,155,156,157,158,169,171,172,198,240,247,248,249,261,263,264,290,291,332,343,347,348,349,362,363,364,365,390,391,437,439,442,443,444,449,450,463,464,465,466,490,496,515,523,526,529,530,531,533,534,538,541,543,544,548,549,550,551,564,565,566,591,598,630,636,637,638,639,641,642,643,644,645,649,650,651,663,665,666,692,719,735,748,749,750,761,762,763,764,792,793,844,845,846,855,857,858,877,887,888,925,933,935,943,944,945,946,966,981,982],"cuts_near_pct":34.5,"base_pct":14.0,"peaks_hit_pct":100.0,"even_hit_pct":100.0},"16":{"step":5400,"val_bits":1.967,"chunk_val":14.97,"cuts":[0,4,6,85,86,87,168,170,171,261,262,263,361,363,364,462,464,465,534,535,560,562,563,564,565,662,663,664,665,758,760,761,762,763,849,857,944,945,960,979],"cuts_near_pct":56.6,"base_pct":14.0,"peaks_hit_pct":99.8,"even_hit_pct":86.7},"32":{"step":5200,"val_bits":1.969,"chunk_val":28.85,"cuts":[0,4,6,9,86,90,170,174,176,181,190,266,269,367,464,465,467,563,564,566,568,664,665,668,747,766,769,782,850,856,865,867,876,877,897,928,945,953,960,961],"cuts_near_pct":58.8,"base_pct":14.0,"peaks_hit_pct":88.4,"even_hit_pct":40.0}}};
+const D = {"ecg_id":10,"mv":[-0.109,-0.125,-0.141,-0.109,0.125,0.734,0.609,-0.109,-0.188,-0.094,-0.109,-0.094,-0.109,-0.094,-0.109,-0.094,-0.094,-0.094,-0.094,-0.094,-0.062,-0.047,-0.031,-0.016,0.016,0.062,0.078,0.109,0.125,0.125,0.141,0.047,0.0,-0.016,-0.047,-0.062,-0.078,-0.094,-0.094,-0.094,-0.078,-0.109,-0.109,-0.094,-0.094,-0.109,-0.109,-0.094,-0.094,-0.078,-0.078,-0.094,-0.078,-0.078,-0.078,-0.062,-0.078,-0.078,-0.078,-0.125,-0.109,-0.094,-0.094,-0.094,-0.078,-0.078,-0.078,-0.062,-0.031,-0.031,0.0,0.031,-0.047,-0.078,-0.078,-0.109,-0.109,-0.125,-0.109,-0.109,-0.109,-0.109,-0.109,-0.125,-0.109,0.219,0.812,0.531,-0.156,-0.156,-0.094,-0.094,-0.094,-0.125,-0.109,-0.094,-0.078,-0.078,-0.078,-0.062,-0.062,-0.047,-0.047,-0.031,-0.016,0.016,0.047,0.094,0.109,0.141,0.156,0.109,0.047,0.016,-0.016,-0.047,-0.031,-0.047,-0.078,-0.078,-0.062,-0.062,-0.062,-0.062,-0.062,-0.062,-0.094,-0.078,-0.062,-0.062,-0.047,-0.047,-0.031,-0.062,-0.047,-0.047,-0.062,-0.047,-0.047,-0.047,-0.031,-0.047,-0.047,-0.047,-0.047,-0.047,-0.047,-0.047,-0.031,-0.031,-0.031,0.016,0.031,0.031,0.031,0.016,0.016,0.016,-0.016,-0.031,-0.047,-0.047,-0.062,-0.062,-0.062,-0.047,-0.031,-0.062,-0.016,0.359,0.906,0.516,-0.125,-0.078,-0.047,-0.031,-0.031,-0.031,-0.016,-0.031,-0.016,-0.047,-0.047,-0.031,-0.031,-0.016,0.0,0.016,0.031,0.062,0.109,0.141,0.172,0.188,0.188,0.156,0.109,0.062,0.031,0.0,0.0,-0.016,-0.016,-0.016,-0.031,-0.031,-0.031,-0.031,-0.031,-0.031,-0.031,-0.031,-0.016,-0.016,0.0,-0.016,-0.031,-0.031,-0.031,-0.031,-0.016,-0.016,-0.016,-0.031,-0.031,-0.031,-0.031,-0.031,-0.031,-0.047,-0.031,-0.031,-0.031,-0.016,-0.031,-0.062,-0.047,-0.031,-0.031,-0.016,-0.047,-0.047,-0.016,0.016,0.031,0.031,0.031,0.031,0.016,0.0,-0.031,-0.047,-0.047,-0.047,-0.047,-0.047,-0.047,-0.047,-0.031,-0.047,-0.031,0.156,0.766,0.875,0.094,-0.141,-0.016,-0.047,-0.016,-0.031,-0.031,-0.031,-0.016,-0.016,-0.016,0.0,0.0,0.016,0.0,0.031,0.062,0.062,0.094,0.156,0.188,0.203,0.219,0.188,0.141,0.094,0.047,0.031,0.0,0.0,-0.016,-0.016,-0.031,-0.031,-0.047,-0.031,-0.031,-0.031,-0.031,-0.016,-0.016,-0.016,-0.016,0.0,-0.016,-0.016,-0.016,-0.016,-0.016,-0.016,-0.016,-0.031,-0.047,-0.047,-0.047,-0.047,-0.031,-0.047,-0.047,-0.047,-0.062,-0.047,-0.047,-0.031,-0.031,-0.031,-0.031,-0.031,-0.047,-0.062,-0.062,-0.062,-0.062,-0.047,-0.062,-0.047,-0.062,-0.047,-0.062,-0.047,0.0,0.031,0.031,0.016,0.016,-0.031,-0.047,-0.047,-0.062,-0.062,-0.078,-0.078,-0.078,-0.078,-0.078,-0.078,-0.062,0.016,0.422,0.969,0.469,-0.172,-0.078,-0.062,-0.062,-0.062,-0.078,-0.062,-0.062,-0.047,-0.062,-0.047,-0.047,-0.047,-0.031,-0.031,0.0,0.031,0.047,0.094,0.125,0.172,0.188,0.172,0.156,0.094,0.047,0.0,-0.031,-0.047,-0.047,-0.062,-0.062,-0.062,-0.062,-0.062,-0.062,-0.078,-0.078,-0.062,-0.062,-0.062,-0.062,-0.062,-0.062,-0.062,-0.062,-0.062,-0.062,-0.062,-0.062,-0.062,-0.078,-0.078,-0.078,-0.078,-0.078,-0.078,-0.078,-0.094,-0.078,-0.078,-0.078,-0.078,-0.078,-0.078,-0.078,-0.078,-0.078,-0.078,-0.078,-0.078,-0.078,-0.062,-0.062,-0.078,-0.078,-0.078,-0.062,-0.062,-0.062,-0.047,-0.016,0.0,0.0,-0.016,-0.047,-0.078,-0.078,-0.094,-0.109,-0.109,-0.125,-0.141,-0.141,-0.141,-0.141,-0.141,-0.016,0.516,0.828,0.141,-0.266,-0.141,-0.172,-0.156,-0.156,-0.156,-0.141,-0.141,-0.125,-0.141,-0.125,-0.125,-0.125,-0.125,-0.109,-0.078,-0.062,-0.031,0.0,0.047,0.062,0.094,0.078,0.031,-0.016,-0.062,-0.109,-0.141,-0.156,-0.172,-0.172,-0.172,-0.188,-0.203,-0.188,-0.188,-0.188,-0.188,-0.188,-0.188,-0.188,-0.172,-0.172,-0.172,-0.172,-0.172,-0.156,-0.156,-0.156,-0.172,-0.172,-0.172,-0.172,-0.172,-0.172,-0.172,-0.172,-0.188,-0.188,-0.188,-0.172,-0.172,-0.172,-0.172,-0.156,-0.156,-0.156,-0.141,-0.156,-0.188,-0.188,-0.188,-0.172,-0.172,-0.172,-0.156,-0.156,-0.156,-0.156,-0.125,-0.109,-0.109,-0.109,-0.109,-0.109,-0.125,-0.141,-0.156,-0.156,-0.156,-0.156,-0.156,-0.156,-0.156,-0.141,-0.156,-0.125,0.203,0.797,0.5,-0.219,-0.203,-0.156,-0.156,-0.141,-0.156,-0.141,-0.156,-0.141,-0.141,-0.125,-0.125,-0.125,-0.109,-0.109,-0.078,-0.047,-0.016,0.016,0.062,0.094,0.109,0.125,0.094,0.047,0.0,-0.047,-0.094,-0.109,-0.125,-0.125,-0.141,-0.141,-0.141,-0.156,-0.141,-0.141,-0.125,-0.125,-0.125,-0.109,-0.109,-0.109,-0.109,-0.109,-0.109,-0.109,-0.109,-0.109,-0.109,-0.109,-0.109,-0.109,-0.109,-0.109,-0.109,-0.109,-0.109,-0.109,-0.109,-0.109,-0.109,-0.109,-0.109,-0.094,-0.094,-0.094,-0.094,-0.094,-0.094,-0.094,-0.094,-0.094,-0.094,-0.078,-0.078,-0.078,-0.078,-0.062,-0.047,-0.031,0.0,0.0,0.0,-0.016,-0.062,-0.078,-0.078,-0.094,-0.094,-0.109,-0.109,-0.109,-0.109,-0.109,-0.125,-0.062,0.281,0.844,0.5,-0.188,-0.141,-0.109,-0.109,-0.078,-0.094,-0.078,-0.078,-0.062,-0.078,-0.062,-0.047,-0.047,-0.031,-0.031,0.0,0.016,0.047,0.078,0.125,0.156,0.172,0.156,0.156,0.125,0.062,0.016,-0.016,-0.047,-0.047,-0.062,-0.062,-0.062,-0.062,-0.062,-0.062,-0.047,-0.062,-0.047,-0.047,-0.047,-0.047,-0.047,-0.047,-0.047,-0.047,-0.047,-0.047,-0.031,-0.031,-0.031,-0.031,-0.031,-0.047,-0.047,-0.031,-0.047,-0.047,-0.047,-0.047,-0.031,-0.031,-0.031,-0.031,-0.031,-0.031,-0.031,-0.031,-0.031,-0.047,-0.047,-0.047,-0.047,-0.047,-0.047,-0.047,-0.031,-0.016,0.0,0.031,0.062,0.047,0.031,0.031,0.016,0.0,-0.031,-0.031,-0.047,-0.062,-0.047,-0.047,-0.031,-0.047,-0.031,0.125,0.672,0.859,0.125,-0.141,-0.016,-0.031,0.0,-0.016,0.0,0.0,0.0,0.0,0.0,0.016,0.016,0.016,0.031,0.047,0.062,0.094,0.141,0.172,0.219,0.234,0.25,0.25,0.203,0.156,0.109,0.062,0.047,0.031,0.016,0.016,0.016,0.0,0.0,0.0,0.0,0.016,0.016,0.016,0.016,0.016,0.016,0.016,0.031,0.031,0.031,0.031,0.031,0.031,0.031,0.031,0.031,0.031,0.031,0.031,0.031,0.031,0.031,0.031,0.031,0.031,0.031,0.031,0.031,0.031,0.031,0.047,0.047,0.047,0.047,0.047,0.047,0.062,0.094,0.125,0.141,0.141,0.141,0.109,0.078,0.062,0.047,0.062,0.047,0.062,0.047,0.047,0.062,0.031,0.062,0.312,0.922,0.75,0.062,0.031,0.078,0.078,0.094,0.062,0.094,0.078,0.094,0.094,0.094,0.094,0.094,0.109,0.125,0.141,0.156,0.188,0.219,0.266,0.297,0.328,0.312,0.297,0.266,0.219,0.172,0.141,0.125,0.109,0.094,0.094,0.094,0.094,0.094,0.094,0.094,0.078,0.109,0.109,0.109,0.109,0.109,0.109,0.109,0.109,0.109,0.109,0.109,0.109,0.109,0.109,0.109,0.109,0.109,0.109,0.109,0.109,0.109,0.109,0.109,0.109,0.109,0.109,0.109,0.109,0.109,0.125,0.141,0.172,0.203,0.203,0.172,0.156,0.141,0.141,0.125,0.109,0.109,0.109,0.094,0.094,0.094,0.109,0.109,0.312,0.906,0.844,0.141,0.031,0.125,0.125,0.141,0.109,0.125,0.109,0.125,0.141,0.141,0.141,0.141,0.141,0.188,0.203,0.203,0.219,0.266,0.297,0.344,0.359,0.359,0.344,0.297,0.25,0.234,0.188,0.172,0.156,0.141,0.141,0.125,0.125,0.125,0.109,0.125,0.141,0.141,0.141,0.141,0.141,0.125,0.125,0.125,0.125,0.125,0.125,0.125,0.125,0.125,0.125,0.125],"r_peaks":[6,87,170,263,363,464,565,664,763,857,945],"runs":{"4":{"step":4600,"val_bits":1.963,"chunk_val":4.08,"cuts":[0,5,6,8,23,24,25,26,27,28,31,61,68,69,70,71,72,85,86,87,89,104,105,106,107,108,110,128,137,150,152,153,169,170,173,176,186,188,189,190,191,192,193,220,230,233,236,238,239,243,244,245,261,263,265,279,281,282,283,284,285,345,346,363,366,380,381,382,383,384,386,416,423,439,442,444,447,448,463,464,466,467,469,483,484,485,486,487,488,508,518,521,522,523,524,525,526,527,528,529,530,533,539,540,541,542,559,560,561,562,564,565,567,582,583,584,585,586,587,613,614,615,616,617,618,619,620,621,622,623,624,625,626,627,628,629,630,631,632,636,637,638,639,640,641,642,647,648,659,660,661,664,665,667,681,682,683,684,685,716,717,720,721,722,728,729,736,737,742,743,744,745,746,747,763,765,769,781,782,783,785,808,831,838,839,840,841,842,843,855,856,857,859,874,875,876,877,878,880,925,926,927,928,929,930,944,945,947,961,962,963,964,965,967,968,990,991,994,995,996,997,998],"cuts_near_pct":23.0,"base_pct":14.0,"peaks_hit_pct":100.0,"even_hit_pct":100.0},"8":{"step":4600,"val_bits":1.963,"chunk_val":8.03,"cuts":[0,4,5,6,7,32,59,72,73,85,86,87,88,113,155,156,157,158,169,171,172,198,240,247,248,249,261,263,264,290,291,332,343,347,348,349,362,363,364,365,390,391,437,439,442,443,444,449,450,463,464,465,466,490,496,515,523,526,529,530,531,533,534,538,541,543,544,548,549,550,551,564,565,566,591,598,630,636,637,638,639,641,642,643,644,645,649,650,651,663,665,666,692,719,735,748,749,750,761,762,763,764,792,793,844,845,846,855,857,858,877,887,888,925,933,935,943,944,945,946,966,981,982],"cuts_near_pct":34.5,"base_pct":14.0,"peaks_hit_pct":100.0,"even_hit_pct":100.0},"16":{"step":5400,"val_bits":1.967,"chunk_val":14.97,"cuts":[0,4,6,85,86,87,168,170,171,261,262,263,361,363,364,462,464,465,534,535,560,562,563,564,565,662,663,664,665,758,760,761,762,763,849,857,944,945,960,979],"cuts_near_pct":56.6,"base_pct":14.0,"peaks_hit_pct":99.8,"even_hit_pct":86.7},"32":{"step":5200,"val_bits":1.969,"chunk_val":28.85,"cuts":[0,4,6,9,86,90,170,174,176,181,190,266,269,367,464,465,467,563,564,566,568,664,665,668,747,766,769,782,850,856,865,867,876,877,897,928,945,953,960,961],"cuts_near_pct":58.8,"base_pct":14.0,"peaks_hit_pct":88.4,"even_hit_pct":40.0},"two":{"step":5000,"val_bits":1.966,"chunk_val":7.08,"chunk_val2":77.2,"cuts":[0,7,8,31,59,60,85,88,111,133,172,190,197,198,234,235,236,240,241,259,265,281,290,291,317,322,324,333,334,335,338,340,342,354,365,368,390,416,423,425,438,439,443,456,457,459,460,461,462,466,489,495,502,515,525,526,527,529,530,533,534,536,537,538,539,540,541,544,545,555,556,557,558,559,560,561,563,566,590,600,610,611,613,614,615,616,617,631,640,649,650,659,661,666,690,691,761,765,770,781,791,792,838,839,840,841,848,850,852,855,859,862,864,866,867,868,869,870,871,872,893,894,896,897,898,900,901,902,903,904,905,906,907,908,909,910,911,912,913,914,915,916,917,918,919,920,921,922,923,924,925,926,927,937,942,947,949,951,952,954,961,962,968,970,974,976,978,979,981,982,984,985,986,989,991,992,993,994,995,996,997,998],"cuts2":[0,7,88,172,265,365,466,566,666,765,859,947],"cuts_near_pct":94.0,"base_pct":13.9,"peaks_hit_pct":90.6,"even_hit_pct":13.7}}};
 const N = 999;
 let target = "32";
 
@@ -177,7 +194,8 @@ function drawStrip() {
   for (let sec = 0; sec <= 10; sec++) s += `<line x1="${sec * 100 / 999 * w * 0.999}" y1="0" x2="${sec * 100 / 999 * w * 0.999}" y2="${top + h + 10}" stroke="var(--grid-major)" stroke-width="1"/>`;
   for (const p of D.r_peaks) s += `<line x1="${x(p).toFixed(1)}" y1="4" x2="${x(p).toFixed(1)}" y2="${top + h + 34}" stroke="var(--muted)" stroke-width="1" stroke-opacity="0.55"/>`;
   s += `<polyline points="${D.mv.map((v, i) => x(i).toFixed(1) + "," + y(v).toFixed(1)).join(" ")}" fill="none" stroke="var(--ink)" stroke-width="1.3" stroke-linejoin="round"/>`;
-  for (const c of run.cuts) s += `<line x1="${x(c).toFixed(1)}" y1="${top + h + 14}" x2="${x(c).toFixed(1)}" y2="${top + h + 34}" stroke="var(--cut)" stroke-width="1.4"/>`;
+  for (const c of run.cuts) s += `<line x1="${x(c).toFixed(1)}" y1="${top + h + 14}" x2="${x(c).toFixed(1)}" y2="${top + h + (run.cuts2 ? 26 : 34)}" stroke="var(--cut)" stroke-width="${run.cuts2 ? 1 : 1.4}"/>`;
+  for (const c of run.cuts2 || []) s += `<line x1="${x(c).toFixed(1)}" y1="${top + h + 14}" x2="${x(c).toFixed(1)}" y2="${top + h + 38}" stroke="var(--ink)" stroke-width="2"/>`;
   for (let sec = 0; sec <= 10; sec += 2) s += `<text x="${sec === 0 ? 2 : sec === 10 ? w - 2 : sec * 100 / 999 * w}" y="${top + h + 52}" font-size="11" text-anchor="${sec === 0 ? "start" : sec === 10 ? "end" : "middle"}">${sec} s</text>`;
   document.getElementById("strip").innerHTML = s;
 }
@@ -194,8 +212,59 @@ function arrow(x, y1, y2, label) {
     ${label ? `<text x="${x + 9}" y="${(y1 + y2) / 2 + 4}" font-size="11.5">${label}</text>` : ""}`;
 }
 
+function drawShapeTwo(run) {
+  const n1 = run.cuts.length, n2 = run.cuts2.length;
+  const px = 50, pw = 300, pc = px + pw / 2, hx = 440, hw = 500, hc = hx + hw / 2;
+  const w1 = Math.max(n1 / N * hw, 6), w2 = Math.max(n2 / N * hw, 6);
+  const mamba = "var(--mamba)", attn = "var(--attn)", cut = "var(--cut)", plain = "var(--muted)";
+  let s = `<defs><marker id="a" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="currentColor"/></marker></defs><g style="color:var(--ink-2)">`;
+  s += `<text class="strong" x="${pc}" y="26" text-anchor="middle" font-size="16">Plain baseline</text><text class="strong" x="${hc}" y="26" text-anchor="middle" font-size="16">H-Net, two stages</text>`;
+  s += `<text x="${pc}" y="48" text-anchor="middle" font-size="11.5">999 samples in</text><text x="${hc}" y="48" text-anchor="middle" font-size="11.5">999 samples in</text>`;
+  s += block(px, 60, pw, 40, plain, "A  Look-up table + position");
+  s += arrow(pc, 100, 130, "999 lists of numbers");
+  s += block(px, 130, pw, 590, attn, "B  Six Transformer layers", "999 positions in every layer");
+  s += arrow(pc, 720, 750, "");
+  s += block(px, 750, pw, 40, plain, "C  Scores for the next sample");
+
+  s += block(hx, 60, hw, 40, plain, "1  Look-up table");
+  s += arrow(hc, 100, 130, "999 lists of 256 numbers");
+  s += block(hx, 130, hw, 40, mamba, "2  Encoder: two Mamba layers");
+  s += arrow(hc, 170, 200, "");
+  // first chunking step, at full width
+  s += `<rect x="${hx}" y="200" width="${hw}" height="40" rx="3" fill="var(--surface)" stroke="${cut}" stroke-width="1.2"/>`;
+  for (const c of run.cuts) s += `<line x1="${(hx + c / N * hw).toFixed(1)}" y1="224" x2="${(hx + c / N * hw).toFixed(1)}" y2="238" stroke="${cut}" stroke-width="1"/>`;
+  s += `<text class="strong" x="${hc}" y="216" text-anchor="middle" font-size="13.5">3  First chunking step: ${n1} cuts</text>`;
+  s += `<polygon points="${hx},240 ${hx + hw},240 ${hc + w1 / 2},285 ${hc - w1 / 2},285" fill="${cut}" fill-opacity="0.12"/>`;
+  // middle level, at the width of the small pieces
+  const mid = (y, label) => `<rect x="${hc - w1 / 2}" y="${y}" width="${w1}" height="36" rx="2" fill="${mamba}" fill-opacity="0.2" stroke="${mamba}" stroke-width="1.2"/><text class="strong" x="${hc + w1 / 2 + 12}" y="${y + 16}" font-size="13.5">${label}</text><text x="${hc + w1 / 2 + 12}" y="${y + 31}" font-size="11.5">one Mamba layer, ${n1} positions</text>`;
+  s += mid(285, "4  Middle level");
+  s += arrow(hc, 321, 345, "");
+  s += `<rect x="${hc - w1 / 2}" y="345" width="${w1}" height="34" rx="3" fill="var(--surface)" stroke="var(--ink)" stroke-width="1.2"/>`;
+  const first = run.cuts, order = new Map(first.map((c, k) => [c, k]));
+  for (const c of run.cuts2) { const k = order.get(c), xx = hc - w1 / 2 + (k + 0.5) / n1 * w1; s += `<line x1="${xx.toFixed(1)}" y1="349" x2="${xx.toFixed(1)}" y2="375" stroke="var(--ink)" stroke-width="1.6"/>`; }
+  s += `<text class="strong" x="${hc + w1 / 2 + 12}" y="360" font-size="13.5">5  Second chunking step</text><text x="${hc + w1 / 2 + 12}" y="375" font-size="11.5">${n2} cuts among the ${n1} pieces</text>`;
+  s += `<polygon points="${hc - w1 / 2},379 ${hc + w1 / 2},379 ${hc + w2 / 2},420 ${hc - w2 / 2},420" fill="var(--ink)" fill-opacity="0.08"/>`;
+  // main network, at the width of the large pieces
+  s += `<rect x="${hc - w2 / 2}" y="420" width="${w2}" height="40" rx="2" fill="${attn}" fill-opacity="0.3" stroke="${attn}" stroke-width="1.2"/>`;
+  s += `<text class="strong" x="${hc + w1 / 2 + 12}" y="437" font-size="13.5">6  Main network</text><text x="${hc + w1 / 2 + 12}" y="453" font-size="11.5">4 Transformer layers, ${n2} positions</text>`;
+  s += `<polygon points="${hc - w2 / 2},460 ${hc + w2 / 2},460 ${hc + w1 / 2},500 ${hc - w1 / 2},500" fill="var(--ink)" fill-opacity="0.08"/>`;
+  s += mid(500, "7  Spread to the small pieces");
+  s += `<polygon points="${hc - w1 / 2},536 ${hc + w1 / 2},536 ${hx + hw},580 ${hx},580" fill="${cut}" fill-opacity="0.12"/>`;
+  s += block(hx, 580, hw, 40, plain, "8  Spread back out to 999 positions");
+  s += arrow(hc, 620, 650, "");
+  s += block(hx, 650, hw, 40, mamba, "9  Decoder: two Mamba layers");
+  s += arrow(hc, 690, 750, "");
+  s += block(hx, 750, hw, 40, plain, "10  Scores for the next sample");
+  s += `<path d="M${hx + hw},150 L${hx + hw + 110},150 L${hx + hw + 110},600 L${hx + hw + 3},600" fill="none" stroke="currentColor" stroke-width="1.4" stroke-dasharray="4 4" marker-end="url(#a)"/>`;
+  s += `<text x="${hx + hw + 124}" y="375" font-size="11.5" text-anchor="middle" transform="rotate(90 ${hx + hw + 124} 375)">encoder's detail, added back</text>`;
+  s += `</g>`;
+  const svg = document.getElementById("shape"); svg.setAttribute("viewBox", "0 0 1100 820"); svg.innerHTML = s;
+}
+
 function drawShape() {
   const run = D.runs[target], n = run.cuts.length;
+  if (run.cuts2) return drawShapeTwo(run);
+  document.getElementById("shape").setAttribute("viewBox", "0 0 1000 590");
   const px = 50, pw = 300, pc = px + pw / 2;          // plain column
   const hx = 440, hw = 500, hc = hx + hw / 2;         // H-Net column, full width = 999 positions
   const nw = Math.max(n / N * hw, 6);                 // main network, to scale
@@ -243,6 +312,8 @@ function drawRows() {
     return `<tr class="${t === target ? "on" : ""}"><td>H-Net, target ${t}</td><td>${r.chunk_val.toFixed(2)}</td><td>${Math.round(N / r.chunk_val)}</td><td>${r.val_bits.toFixed(3)}</td><td>${r.cuts_near_pct.toFixed(1)}%</td><td>${r.peaks_hit_pct.toFixed(1)}%</td><td>${meaningful ? r.even_hit_pct.toFixed(0) + "%" : "100%"}</td></tr>`;
   });
   rows.push(`<tr><td>Plain baseline</td><td>no chunks</td><td>999</td><td>2.001</td><td>no cuts</td><td></td><td></td></tr>`);
+  const t2 = D.runs.two;
+  rows.push(`<tr class="${target === "two" ? "on" : ""}"><td>H-Net, two stages (8 then 10), second stage</td><td>${t2.chunk_val2.toFixed(1)}</td><td>${Math.round(N / t2.chunk_val2)}</td><td>${t2.val_bits.toFixed(3)}</td><td>${t2.cuts_near_pct.toFixed(1)}%</td><td>${t2.peaks_hit_pct.toFixed(1)}%</td><td>${t2.even_hit_pct.toFixed(0)}%</td></tr>`);
   document.getElementById("rows").innerHTML = rows.join("");
 }
 
@@ -250,7 +321,14 @@ function select(t) {
   target = t;
   const r = D.runs[t];
   document.querySelectorAll("[data-target]").forEach(b => b.setAttribute("aria-pressed", b.dataset.target === t));
-  document.getElementById("r-cuts").textContent = r.cuts.length;
+  document.getElementById("legend-two").hidden = !r.cuts2;
+  document.getElementById("r-cuts").textContent = r.cuts2 ? r.cuts.length + " then " + r.cuts2.length : r.cuts.length;
+  document.getElementById("r-cuts-label").textContent = r.cuts2
+    ? "cuts in this recording: small pieces first, then large ones. The main network works on the second number of positions, not 999"
+    : "cuts in this recording, so the main network works on this many positions, not 999";
+  document.getElementById("r-near-label").textContent = r.cuts2
+    ? "of second-stage cuts fall within 50 ms of an R peak. Evenly spread cuts would score 14%"
+    : "of all cuts fall within 50 ms of an R peak. Evenly spread cuts would score 14%";
   document.getElementById("r-near").textContent = r.cuts_near_pct.toFixed(1) + "%";
   document.getElementById("r-hit").textContent = r.peaks_hit_pct.toFixed(1) + "%";
   document.getElementById("r-hit-label").textContent = r.even_hit_pct < 99

@@ -23,10 +23,22 @@ Code so far:
 - `boundary_alignment.py`: measures how often the cuts fall near a heartbeat, against cuts that ignore the signal and against a rule that cuts at the largest jumps.
 - `probe.py`: the diagnosis probe. Turns each recording into one vector with a frozen model, then fits a small classifier on the five diagnostic classes.
 - `results_table.py`: one table for all models of a batch, averaged over seeds.
-- `ecg_learned_tokens.ipynb`: the main notebook. Section 1 looks at the data and why the encoding was chosen; section 2 shows what the baseline predicts and what the loss number means.
+- `run_two.sh`, `run_leads.sh`: the lists of runs for the two-stage model and for all twelve leads.
+- `show_levels.py`: draws both levels of cuts of a two-stage model on three recordings.
+- `finetune.py`: keeps training a model on the labels, a stronger test than the frozen probe. Works on one-lead and twelve-lead models.
+- `ludb.py`: checks the cuts against marks placed by cardiologists, on the LUDB dataset.
+- `rotated_profile.py`: a probe with no model in it. Each beat is described by how long, and when, the signal sits at each voltage; the beats come from marks, from even pieces or from a model's cuts.
+- `more_data.py`: brings five sources of the PhysioNet Challenge 2021 collection into the project's form, for training on more data.
+- `ecg_learned_tokens.ipynb`: the main notebook. Section 1 looks at the data and why the encoding was chosen; section 2 shows what the baseline predicts and what the loss number means. Section 3 draws the results figures from the tables in `results/`.
 - `show_cuts.py`: draws where an H-Net cut a few recordings, next to the heartbeats.
 - `docs/ecg-leads.html`: a page on where the ECG electrodes go, what each of the twelve leads looks at, and where the waves come from.
 - `docs/hnet-shape.html`: a page that draws the plain baseline and H-Net to scale, with the cuts the trained models made.
+- `docs/probe.html`: a page that follows one real recording through the diagnosis probe: the model's summary, the classifier's scores, what AUROC measures, and what the score is compared with.
+- `docs/cuts.html`: a page that shows the cuts trained models made on real recordings, by model and seed, counted against the beat marks and against two simpler ways of cutting.
+- `docs/stages.html`: a page on the two-stage model: chunks of chunks on a real recording, the ratio loss, and the padding fault found in the released code.
+- `results/`: the small summary tables the notebook's figures are drawn from; `collect_results.sh` copies them out of the training runs.
+- `run_finetune_queue.sh`: fine-tunes the twelve-lead models one after another as the card has room.
+- `seed_study.py`, `run_seeds.sh`: many runs of one model that differ only in their seeds, and where each one's cuts settle.
 - `figures/`: check figures made by the scripts above.
 
 To rebuild the data: `./download_data.sh ptb-xl ptb-xl-plus && uv run python ecg_data.py --figures`.

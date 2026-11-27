@@ -29,7 +29,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from ecg_data import load_encoded
+from ecg_data import TEST_FOLD, load_encoded
 
 TOLERANCE = 5   # samples: 50 milliseconds either side. Agreed by the author on Nov 26, 2026.
 DRAWS = 20      # how many times the even and random cuts are redrawn; their numbers are averages
@@ -80,8 +80,8 @@ def measure(paths, encoding="1024", marks_wanted=MARKS, stage=1):
 
     stage 2 measures the second stage's cuts of a two-stage run. Its even, random and largest-jumps cuts are as many as that stage made.
     """
-    levels, all_ids, _, points = load_encoded(encoding)
-    row_of = {int(ecg_id): row for row, ecg_id in enumerate(all_ids)}
+    levels, all_ids, fold, points = load_encoded(encoding)
+    test_rows = np.flatnonzero(fold == TEST_FOLD)  # the test recordings, in the order train_hnet.py saved their cuts
     rng = np.random.default_rng(0)
     rows = []
     for path in sorted(paths):
@@ -89,15 +89,18 @@ def measure(paths, encoding="1024", marks_wanted=MARKS, stage=1):
         cuts, ids = saved["test_cuts" if stage == 1 else "test_cuts_stage2"].copy(), saved["test_ecg_id"]
         cuts[:, 0] = False  # every recording starts with a cut by definition; it says nothing about the signal
         counts = cuts.sum(axis=1)
+        assert (all_ids[test_rows] == ids).all(), "the cuts are not in the order of the test fold"
+        # Marks per row. With twelve leads every row is one lead of one recording and points is a list in row order.
+        marks_of = [points[row] if isinstance(points, list) else points[int(all_ids[row])] for row in test_rows]
         for kind in marks_wanted:
-            marks = [[p for p in points[int(ecg_id)].get(kind, []) if p < cuts.shape[1]] for ecg_id in ids]
+            marks = [[p for p in found.get(kind, []) if p < cuts.shape[1]] for found in marks_of]
             near, reached = near_and_reached(cuts, marks)
             row = {"run": Path(path).name.replace("-best.npz", ""), "best step": int(saved["step"]), "test bits": round(float(saved["test_bits"]), 3),
                    "samples per cut": round(cuts.size / cuts.sum(), 1), "mark": kind, "near": round(near, 1), "reached": round(reached, 1)}
             for how in ["even", "random"]:
                 draws = [near_and_reached(placed_blindly(counts, cuts.shape[1], how, rng), marks) for _ in range(DRAWS)]
                 row[f"near, {how}"], row[f"reached, {how}"] = np.round(np.mean(draws, axis=0), 1)
-            signal = levels[[row_of[int(ecg_id)] for ecg_id in ids], : cuts.shape[1]].astype(int)
+            signal = levels[test_rows, : cuts.shape[1]].astype(int)
             jump = np.abs(np.diff(signal, axis=1, prepend=signal[:, :1]))  # how far each sample is from the one before
             row["near, jumps"], row["reached, jumps"] = np.round(near_and_reached(at_largest_jumps(counts, jump), marks), 1)
             rows.append(row)

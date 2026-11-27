@@ -1,0 +1,4 @@
+run,best pass,validation,SR,AFIB,STACH,SARRH,SBRAD,average,low,high
+twogaps-c8x10-s1-rhythm,4,0.9492,0.9061,0.9807,0.9888,0.8174,0.9421,0.927,0.9115,0.9405
+twogaps-c8x10-s2-rhythm,3,0.9274,0.9168,0.9844,0.9916,0.7935,0.9489,0.927,0.9129,0.9406
+twogaps-c8x10-s3-rhythm,3,0.9494,0.9153,0.9849,0.9897,0.8422,0.9534,0.9371,0.9241,0.9483

@@ -1,0 +1,13 @@
+model,mark,samples per cut,near,"near, even","near, jumps",reached,"reached, even","reached, jumps"
+twogaps-c8x10,p-wave onset,75.7,5.7,13.3,0.6,4.1,14.4,0.5
+twogaps-c8x10,p-wave peak,75.7,8.4,13.3,1.5,6.3,14.4,1.3
+twogaps-c8x10,p-wave offset,75.7,6.8,13.3,10.2,5.1,14.4,9.2
+twogaps-c8x10,QRS onset,75.7,7.2,13.4,42.0,5.6,14.5,39.9
+twogaps-c8x10,Q peak,75.7,11.6,13.4,84.1,9.6,14.5,63.6
+twogaps-c8x10,R peak,75.7,15.5,13.4,96.9,12.4,14.5,71.2
+twogaps-c8x10,S peak,75.7,12.8,13.4,73.9,10.6,14.6,55.9
+twogaps-c8x10,QRS offset,75.7,9.0,13.5,43.6,7.7,14.5,41.9
+twogaps-c8x10,L point (for STEMI),75.7,9.8,13.4,1.9,8.0,14.5,1.7
+twogaps-c8x10,t-wave onset,75.7,44.0,12.2,1.3,40.7,14.5,1.2
+twogaps-c8x10,t-wave peak,75.7,36.8,12.3,0.4,36.9,14.6,0.4
+twogaps-c8x10,t-wave offset,75.7,2.8,12.4,0.1,2.7,14.6,0.1

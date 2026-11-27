@@ -1,0 +1,37 @@
+learned,fixed,vector,learned minus fixed,low,high
+two-c8x10-s1,twofixed-c8x10-s1,chunks,-0.0553,-0.0719,-0.0381
+two-c8x10-s1,twofixed-c8x10-s1,chunks with timing,-0.0521,-0.0685,-0.0354
+two-c8x10-s1,twofixed-c8x10-s1,chunks timing alone,0.1294,0.1003,0.1563
+two-c8x10-s1,twofixed-c8x10-s1,chunks with spread,-0.0624,-0.0774,-0.0462
+two-c8x10-s1,twofixed-c8x10-s1,chunks_weighted,-0.056,-0.0729,-0.0378
+two-c8x10-s1,twofixed-c8x10-s1,chunks_stage2,0.0145,-0.0032,0.033
+two-c8x10-s1,twofixed-c8x10-s1,chunks_stage2 with timing,0.0153,-0.0027,0.0337
+two-c8x10-s1,twofixed-c8x10-s1,chunks_stage2 timing alone,0.1279,0.1005,0.1563
+two-c8x10-s1,twofixed-c8x10-s1,chunks_stage2 with spread,-0.0005,-0.0226,0.0225
+two-c8x10-s1,twofixed-c8x10-s1,chunks_stage2_weighted,0.01,-0.0067,0.0266
+two-c8x10-s1,twofixed-c8x10-s1,samples,-0.0301,-0.0434,-0.0166
+two-c8x10-s1,twofixed-c8x10-s1,samples with spread,-0.0148,-0.0275,-0.0017
+two-c8x10-s2,twofixed-c8x10-s2,chunks,-0.0571,-0.0718,-0.043
+two-c8x10-s2,twofixed-c8x10-s2,chunks with timing,-0.0564,-0.0706,-0.0427
+two-c8x10-s2,twofixed-c8x10-s2,chunks timing alone,0.0985,0.0703,0.1237
+two-c8x10-s2,twofixed-c8x10-s2,chunks with spread,-0.06,-0.0749,-0.045
+two-c8x10-s2,twofixed-c8x10-s2,chunks_weighted,-0.0587,-0.0741,-0.0433
+two-c8x10-s2,twofixed-c8x10-s2,chunks_stage2,-0.0358,-0.0526,-0.0182
+two-c8x10-s2,twofixed-c8x10-s2,chunks_stage2 with timing,-0.0306,-0.0476,-0.0139
+two-c8x10-s2,twofixed-c8x10-s2,chunks_stage2 timing alone,0.27,0.252,0.288
+two-c8x10-s2,twofixed-c8x10-s2,chunks_stage2 with spread,-0.0294,-0.0477,-0.0107
+two-c8x10-s2,twofixed-c8x10-s2,chunks_stage2_weighted,-0.031,-0.0479,-0.0129
+two-c8x10-s2,twofixed-c8x10-s2,samples,-0.0356,-0.048,-0.0234
+two-c8x10-s2,twofixed-c8x10-s2,samples with spread,-0.0131,-0.0245,-0.0024
+two-c8x10-s3,twofixed-c8x10-s3,chunks,-0.0342,-0.0488,-0.0192
+two-c8x10-s3,twofixed-c8x10-s3,chunks with timing,-0.0156,-0.0286,-0.0023
+two-c8x10-s3,twofixed-c8x10-s3,chunks timing alone,0.2503,0.2294,0.2702
+two-c8x10-s3,twofixed-c8x10-s3,chunks with spread,-0.0427,-0.0587,-0.0254
+two-c8x10-s3,twofixed-c8x10-s3,chunks_weighted,-0.0291,-0.0432,-0.0138
+two-c8x10-s3,twofixed-c8x10-s3,chunks_stage2,-0.0063,-0.024,0.0134
+two-c8x10-s3,twofixed-c8x10-s3,chunks_stage2 with timing,-0.0052,-0.0234,0.0139
+two-c8x10-s3,twofixed-c8x10-s3,chunks_stage2 timing alone,0.2092,0.186,0.2316
+two-c8x10-s3,twofixed-c8x10-s3,chunks_stage2 with spread,-0.0023,-0.0228,0.0202
+two-c8x10-s3,twofixed-c8x10-s3,chunks_stage2_weighted,-0.0105,-0.0275,0.0088
+two-c8x10-s3,twofixed-c8x10-s3,samples,-0.0194,-0.0314,-0.0078
+two-c8x10-s3,twofixed-c8x10-s3,samples with spread,-0.014,-0.0277,-0.001

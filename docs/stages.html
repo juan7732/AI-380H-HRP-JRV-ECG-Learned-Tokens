@@ -1,0 +1,221 @@
+<title>Two Stages of Cuts</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
+<style>
+/* Layout: one reading column in four steps. Each step has one small working picture built from a real recording:
+   the two levels of chunks, the loss that sets how often the model cuts, and the fault found in it. Tokens as the other pages. */
+:root {
+  --bg: #f5f7f8; --surface: #ffffff; --ink: #14212b; --ink-2: #4a5a66; --muted: #74838e; --line: #d7dee3;
+  --one: #eb6834; --one-soft: #eb683426; --two: #2a78d6; --two-soft: #2a78d61f; --pad: #c9d1d7; --bad: #c2553a;
+  --sans: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --mono: "IBM Plex Mono", ui-monospace, "SF Mono", Menlo, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #10171c; --surface: #18222a; --ink: #e8eef2; --ink-2: #b3c0c9; --muted: #84939e; --line: #2c3a45;
+    --one: #e2703f; --one-soft: #e2703f33; --two: #4a93ea; --two-soft: #4a93ea2e; --pad: #3a4853; --bad: #d9785f;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #10171c; --surface: #18222a; --ink: #e8eef2; --ink-2: #b3c0c9; --muted: #84939e; --line: #2c3a45;
+  --one: #e2703f; --one-soft: #e2703f33; --two: #4a93ea; --two-soft: #4a93ea2e; --pad: #3a4853; --bad: #d9785f;
+  color-scheme: dark;
+}
+body { background: var(--bg); color: var(--ink); font-family: var(--sans); font-size: 16px; line-height: 1.55; }
+.wrap { max-width: 1000px; margin: 0 auto; padding-block: 40px 64px; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); display: flex; flex-direction: column; gap: 44px; }
+h1 { font-size: clamp(28px, 5vw, 40px); line-height: 1.1; font-weight: 600; letter-spacing: -0.01em; margin: 0; text-wrap: balance; }
+h2 { font-size: 22px; line-height: 1.2; font-weight: 600; margin: 0; text-wrap: balance; }
+h3 { font-size: 15px; font-weight: 600; margin: 0; }
+p { margin: 0; max-width: 68ch; }
+.lede { font-size: 18px; color: var(--ink-2); }
+.eyebrow { font-family: var(--mono); font-size: 12px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
+section, header { display: flex; flex-direction: column; gap: 14px; }
+.note { font-size: 14px; color: var(--ink-2); }
+.mono { font-family: var(--mono); font-variant-numeric: tabular-nums; }
+.panel { background: var(--surface); border: 1px solid var(--line); border-radius: 6px; padding: 18px; display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+.scroll { overflow-x: auto; }
+.scroll svg { display: block; min-width: 720px; width: 100%; height: auto; }
+svg text { font-family: var(--sans); fill: var(--ink-2); font-size: 12px; }
+.slider { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; font-size: 14px; color: var(--ink-2); }
+.slider input { flex: 1; min-width: 160px; max-width: 420px; accent-color: var(--two); }
+input:focus-visible { outline: 2px solid var(--two); outline-offset: 2px; }
+.readout { display: flex; flex-wrap: wrap; gap: 10px 28px; }
+.readout div { display: flex; flex-direction: column; gap: 2px; }
+.readout b { font-family: var(--mono); font-size: 22px; font-weight: 500; font-variant-numeric: tabular-nums; }
+.readout span { font-size: 13px; color: var(--ink-2); max-width: 26ch; }
+pre { margin: 0; font-family: var(--mono); font-size: 13px; line-height: 1.5; background: var(--bg); border: 1px solid var(--line); border-radius: 4px; padding: 12px 14px; overflow-x: auto; }
+.two { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px; }
+.two h3 span { font-weight: 400; color: var(--ink-2); }
+table { border-collapse: collapse; font-size: 14px; width: 100%; }
+th, td { text-align: left; padding: 6px 12px 6px 0; border-bottom: 1px solid var(--line); }
+th { font-weight: 600; color: var(--ink-2); font-size: 13px; }
+td.num { font-family: var(--mono); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.legend { display: flex; flex-wrap: wrap; gap: 6px 18px; font-size: 13px; color: var(--ink-2); }
+.legend span { display: inline-flex; align-items: center; gap: 6px; }
+.swatch { width: 14px; height: 10px; display: inline-block; border-radius: 2px; }
+footer { font-size: 13px; color: var(--muted); border-top: 1px solid var(--line); padding-top: 16px; }
+@media (max-width: 720px) { .two { grid-template-columns: minmax(0, 1fr); } }
+</style>
+
+<div class="wrap">
+<header>
+  <div class="eyebrow">ECG learned tokens · explainer</div>
+  <h1>Two Stages of Cuts</h1>
+  <p class="lede">A one-stage H-Net cuts a recording into chunks once. A two-stage H-Net cuts it, then cuts the sequence of chunks again. This page shows what that looks like on a real recording, what tells the model how often to cut, and a fault we found in the released code along the way.</p>
+</header>
+
+<section>
+  <h2>1. Chunks of chunks</h2>
+  <p>The first stage reads the samples and decides where a new chunk starts: about every 8 samples in our runs. From then on the middle of the model no longer sees samples. It sees one vector per chunk. The second stage reads that shorter sequence and cuts it again, about every 10 chunks. Its pieces are about 80 samples long, which at this sampling rate is roughly one heartbeat.</p>
+  <div class="panel">
+    <label class="slider" for="win">Two seconds of the recording, starting at <b class="mono" id="win-value"></b><input type="range" id="win" min="0" max="790" value="150" step="5"></label>
+    <div class="legend"><span><i class="swatch" style="background:var(--one)"></i>a first-stage chunk</span><span><i class="swatch" style="background:var(--two)"></i>a second-stage chunk: several first-stage chunks together</span></div>
+    <div class="scroll"><svg id="levels" viewBox="0 0 1000 300" role="img" aria-label="Two seconds of a recording with its first-stage and second-stage chunks"></svg></div>
+    <div class="readout">
+      <div><b id="n-one"></b><span>first-stage chunks in the whole recording</span></div>
+      <div><b id="n-two"></b><span>second-stage chunks in the whole recording</span></div>
+      <div><b id="n-beats"></b><span>heartbeats in the recording</span></div>
+    </div>
+    <p class="note">Every blue chunk starts exactly where one of the orange chunks starts. The second stage cannot cut in the middle of a first-stage chunk, because it never sees inside one.</p>
+  </div>
+</section>
+
+<section>
+  <h2>2. Putting second-stage cuts back on the samples</h2>
+  <p>The second stage answers a yes-or-no question for each first-stage chunk: does a new second-stage chunk start here? To draw its cuts on the recording, or to compare them with heartbeats, each yes has to be traced back to the sample where that first-stage chunk began.</p>
+  <div class="panel">
+    <div class="scroll"><table id="map"></table></div>
+    <pre>which_chunk = first_cuts.long().cumsum(dim=1) - 1          # number the first-stage chunks along the recording
+second_on_samples = first_cuts &amp; second_cuts.gather(1, which_chunk)   # a sample starts a second-stage chunk if it
+                                                           # starts a first-stage chunk, and that chunk got a yes</pre>
+    <p class="note">These two lines are in <span class="mono">run_model</span> in <span class="mono">train_hnet.py</span>. The table shows the first few chunks of the window above.</p>
+  </div>
+</section>
+
+<section>
+  <h2>3. What tells the model how often to cut</h2>
+  <p>Left alone, a model would cut wherever it helped prediction, which could be at every sample. A second loss, the ratio loss, is added to the prediction loss with a small weight (0.03). It is smallest when the model cuts at one position in every N, where N is the target we choose, and it rises on both sides.</p>
+  <div class="panel">
+    <label class="slider" for="target">Target: one cut every <b class="mono" id="target-value"></b><input type="range" id="target" min="2" max="32" value="10" step="1"></label>
+    <label class="slider" for="ratio">The model cuts once every <b class="mono" id="ratio-value"></b><input type="range" id="ratio" min="2" max="60" value="10" step="1"></label>
+    <div class="scroll"><svg id="curve" viewBox="0 0 1000 220" role="img" aria-label="The ratio loss for each cutting rate"></svg></div>
+    <div class="readout"><div><b id="loss-value"></b><span>the ratio loss at this cutting rate (1.000 is the lowest it can be)</span></div></div>
+    <p class="note">Each stage has its own ratio loss with its own target, and the two are added. The targets on this page's model are 8 and 10. Simplified here: the curve assumes the model is as sure of its cuts as it is frequent with them.</p>
+  </div>
+</section>
+
+<section>
+  <h2>4. The fault: padding counted as "no cut"</h2>
+  <p>The first time we trained two stages, the first stage went to its target and the second did not: it cut every 21 to 28 samples where we asked for 80. The cause was in how the released helper counts.</p>
+  <p>Recordings in a batch end up with different numbers of first-stage chunks. To put them in one table for the second stage, the shorter rows are filled up with padding. The released function for the ratio loss averages over every slot in that table, padding included. A padding slot can never be a cut, so the model looks as if it is cutting too rarely, and the loss pushes it to cut more.</p>
+  <div class="panel">
+    <label class="slider" for="uneven">How uneven the rows are: the shortest has <b class="mono" id="uneven-value"></b> of the longest<input type="range" id="uneven" min="30" max="100" value="55" step="5"></label>
+    <div class="scroll"><svg id="padding" viewBox="0 0 1000 150" role="img" aria-label="Four rows of chunks padded to the same length"></svg></div>
+    <div class="readout">
+      <div><b id="real-rate"></b><span>how often the model really cuts, counted over real chunks</span></div>
+      <div><b id="seen-rate"></b><span>how often the released function thinks it cuts, counting the padding too</span></div>
+      <div><b id="pushed"></b><span>where the model has to go for the released function to read "one in 10"</span></div>
+    </div>
+    <div class="two">
+      <div><h3>Released <span>(hnet/utils/train.py)</span></h3><pre>true_ratio = boundary_mask.float().mean()
+average_prob = tokenized_prob.float().mean()</pre></div>
+      <div><h3>Ours <span>(ratio_loss in train_hnet.py)</span></h3><pre>cut = router.boundary_mask[real].float().mean()
+wanted = router.boundary_prob[..., -1][real].float().mean()</pre></div>
+    </div>
+    <div class="scroll"><table>
+      <tr><th>Smoke run, second stage, target 80 samples</th><th>Step 200</th><th>Step 400</th><th>Step 600</th></tr>
+      <tr><td>Released ratio loss</td><td class="num">28 samples</td><td class="num">21 samples</td><td class="num">not run</td></tr>
+      <tr><td>Counting real positions only</td><td class="num">76 samples</td><td class="num">70 samples</td><td class="num">78 samples</td></tr>
+    </table></div>
+    <p class="note">The formula is unchanged; only what it is averaged over. With one stage nothing is padded, so the two give identical numbers and every one-stage result stands. The released code has no training script, and its authors may train in a way that never pads, so this may never bite them. The padding slots also carry meaningless cut probabilities that the released function averages in; we did not measure how much each of the two effects contributed.</p>
+  </div>
+</section>
+
+<section>
+  <h2>What the two stages ended up doing</h2>
+  <p>With the fix both stages hold their targets: about 7 samples and about 80. On lead II, in three seeds, the second stage made 11.6 to 12.0 cuts per recording against 12.2 heartbeats. It found the beat as its unit without being told there was one. Which point of the beat it anchors on varies by seed: the R peak in two, the start of the T wave in one. The page <b>Where the Cuts Fall</b> lets you look at those runs.</p>
+</section>
+
+<footer>
+  Recording on this page: PTB-XL <span class="mono" id="rec-id"></span>, lead II, validation fold. Model: the two-stage H-Net, targets 8 then 10, seed 2, best checkpoint (Nov 27, 2026). The ratio loss is from Hwang, Wang and Gu, "Dynamic Chunking for End-to-End Hierarchical Sequence Modeling" (2025), section 2.2.3.
+</footer>
+</div>
+
+<script>
+const D = {"id":10,"signal":[505,504,503,505,520,559,551,505,500,506,505,506,505,506,505,506,506,506,506,506,508,509,510,511,513,516,517,519,520,520,521,515,512,511,509,508,507,506,506,506,507,505,505,506,506,505,505,506,506,507,507,506,507,507,507,508,507,507,507,504,505,506,506,506,507,507,507,508,510,510,512,514,509,507,507,505,505,504,505,505,505,505,505,504,505,526,564,546,502,502,506,506,506,504,505,506,507,507,507,508,508,509,509,510,511,513,515,518,519,521,522,519,515,513,511,509,510,509,507,507,508,508,508,508,508,508,506,507,508,508,509,509,510,508,509,509,508,509,509,509,510,509,509,509,509,509,509,509,510,510,510,513,514,514,514,513,513,513,511,510,509,509,508,508,508,509,510,508,511,535,570,545,504,507,509,510,510,510,511,510,511,509,509,510,510,511,512,513,514,516,519,521,523,524,524,522,519,516,514,512,512,511,511,511,510,510,510,510,510,510,510,510,511,511,512,511,510,510,510,510,511,511,511,510,510,510,510,510,510,509,510,510,510,511,510,508,509,510,510,511,509,509,511,513,514,514,514,514,513,512,510,509,509,509,509,509,509,509,510,509,510,522,561,568,518,503,511,509,511,510,510,510,511,511,511,512,512,513,512,514,516,516,518,522,524,525,526,524,521,518,515,514,512,512,511,511,510,510,509,510,510,510,510,511,511,511,511,512,511,511,511,511,511,511,511,510,509,509,509,509,510,509,509,509,508,509,509,510,510,510,510,510,509,508,508,508,508,509,508,509,508,509,508,509,512,514,514,513,513,510,509,509,508,508,507,507,507,507,507,507,508,513,539,574,542,501,507,508,508,508,507,508,508,509,508,509,509,509,510,510,512,514,515,518,520,523,524,523,522,518,515,512,510,509,509,508,508,508,508,508,508,507,507,508,508,508,508,508,508,508,508,508,508,508,508,508,507,507,507,507,507,507,507,506,507,507,507,507,507,507,507,507,507,507,507,507,507,508,508,507,507,507,508,508,508,509,511,512,512,511,509,507,507,506,505,505,504,503,503,503,503,503,511,545,565,521,495,503,501,502,502,502,503,503,504,503,504,504,504,504,505,507,508,510,512,515,516,518,517,514,511,508,505,503,502,501,501,501,500,499,500,500,500,500,500,500,500,501,501,501,501,501,502,502,502,501,501,501,501,501,501,501,501,500,500,500,501,501,501,501,502,502,502,503,502,500,500,500,501,501,501,502,502,502,502,504,505,505,505,505,505,504,503,502,502,502,502,502,502,502,503,502,504,525,563,544,498,499,502,502,503,502,503,502,503,503,504,504,504,505,505,507,509,511,513,516,518,519,520,518,515,512,509,506,505,504,504,503,503,503,502,503,503,504,504,504,505,505,505,505,505,505,505,505,505,505,505,505,505,505,505,505,505,505,505,505,505,505,505,505,506,506,506,506,506,506,506,506,506,506,507,507,507,507,508,509,510,512,512,512,511,508,507,507,506,506,505,505,505,505,505,504,508,530,566,544,500,503,505,505,507,506,507,507,508,507,508,509,509,510,510,512,513,515,517,520,522,523,522,522,520,516,513,511,509,509,508,508,508,508,508,508,509,508,509,509,509,509,509,509,509,509,509,509,510,510,510,510,510,509,509,510,509,509,509,509,510,510,510,510,510,510,510,510,510,509,509,509,509,509,509,509,510,511,512,514,516,515,514,514,513,512,510,510,509,508,509,509,510,509,510,520,555,567,520,503,511,510,512,511,512,512,512,512,512,513,513,513,514,515,516,518,521,523,526,527,528,528,525,522,519,516,515,514,513,513,513,512,512,512,512,513,513,513,513,513,513,513,514,514,514,514,514,514,514,514,514,514,514,514,514,514,514,514,514,514,514,514,514,514,514,515,515,515,515,515,515,516,518,520,521,521,521,519,517,516,515,516,515,516,515,515,516,514,516,532,571,560,516,514,517,517,518,516,518,517,518,518,518,518,518,519,520,521,522,524,526,529,531,533,532,531,529,526,523,521,520,519,518,518,518,518,518,518,518,517,519,519,519,519,519,519,519,519,519,519,519,519,519,519,519,519,519,519,519,519,519,519,519,519,519,519,519,519,519,520,521,523,525,525,523,522,521,521,520,519,519,519,518,518,518,519,519,532,570,566,521,514,520,520,521,519,520,519,520,521,521,521,521,521,524,525,525,526,529,531,534,535,535,534,531,528,527,524,523,522,521,521,520,520,520,519,520,521,521,521,521,521,520,520,520,520,520,520,520,520,520,520,520,520],"first":[0,7,8,31,59,60,85,88,111,133,172,190,197,198,234,235,236,240,241,259,265,281,290,291,317,322,324,333,334,335,338,340,342,354,365,368,390,416,423,425,438,439,443,456,457,459,460,461,462,466,489,495,502,515,525,526,527,529,530,533,534,536,537,538,539,540,541,544,545,555,556,557,558,559,560,561,563,566,590,600,610,611,613,614,615,616,617,631,640,649,650,659,661,666,690,691,761,765,770,781,791,792,838,839,840,841,848,850,852,855,859,862,864,866,867,868,869,870,871,872,893,894,896,897,898,900,901,902,903,904,905,906,907,908,909,910,911,912,913,914,915,916,917,918,919,920,921,922,923,924,925,926,927,937,942,947,949,951,952,954,961,962,968,970,974,976,978,979,981,982,984,985,986,989,991,992,993,994,995,996,997,998],"second":[0,7,88,172,265,365,466,566,666,765,859,947],"beats":[6,87,170,263,363,464,565,664,763,857,945]};
+const N = 999, $ = id => document.getElementById(id);
+const svgEl = (tag, attrs, text) => { const e = document.createElementNS("http://www.w3.org/2000/svg", tag); for (const k in attrs) e.setAttribute(k, attrs[k]); if (text !== undefined) e.textContent = text; return e; };
+$("rec-id").textContent = D.id;
+$("n-one").textContent = D.first.length; $("n-two").textContent = D.second.length; $("n-beats").textContent = D.beats.length;
+
+// 1 and 2. The window with both levels of chunks, and the table that maps second-stage answers back to samples.
+function drawLevels() {
+  const start = +$("win").value, stop = start + 200;
+  $("win-value").textContent = (start / 100).toFixed(2) + " s";
+  const svg = $("levels"); svg.replaceChildren();
+  const x = i => (i - start) / 200 * 1000, seg = D.signal.slice(start, stop + 1), lo = Math.min(...D.signal), hi = Math.max(...D.signal), y = v => 150 - (v - lo) / (hi - lo) * 135;
+  svg.append(svgEl("path", { d: seg.map((v, i) => (i ? "L" : "M") + (i * 5) + " " + y(v).toFixed(1)).join(""), fill: "none", stroke: "var(--ink)", "stroke-width": 1.4 }));
+  const boxes = (cuts, top, height, stroke, fill, label) => {
+    svg.append(svgEl("text", { x: 0, y: top - 6 }, label));
+    cuts.forEach((c, k) => {
+      const end = k + 1 < cuts.length ? cuts[k + 1] : N; if (end <= start || c >= stop) return;
+      const x0 = Math.max(x(c), 0), x1 = Math.min(x(end), 1000);
+      svg.append(svgEl("rect", { x: x0 + 1, y: top, width: Math.max(x1 - x0 - 2, 1), height, rx: 2, fill, stroke, "stroke-width": 1.2 }));
+      if (c >= start) svg.append(svgEl("line", { x1: x(c), x2: x(c), y1: 12, y2: top, stroke, "stroke-width": 1, opacity: 0.45 }));
+    });
+  };
+  boxes(D.first, 190, 26, "var(--one)", "var(--one-soft)", "First stage: one box per chunk");
+  boxes(D.second, 250, 30, "var(--two)", "var(--two-soft)", "Second stage: one box per chunk");
+
+  const table = $("map"); table.replaceChildren();
+  table.insertAdjacentHTML("beforeend", "<tr><th>First-stage chunk</th><th>Starts at sample</th><th>Length in samples</th><th>Second stage: new chunk here?</th></tr>");
+  const first = D.first.findIndex(c => c >= start), isSecond = new Set(D.second);
+  for (let k = first; k < Math.min(first + 12, D.first.length); k++) {
+    const c = D.first[k], end = k + 1 < D.first.length ? D.first[k + 1] : N, yes = isSecond.has(c);
+    table.insertAdjacentHTML("beforeend", `<tr><td class="num">${k}</td><td class="num">${c}</td><td class="num">${end - c}</td><td>${yes ? "<b>yes</b>: a second-stage cut at sample " + c : "no"}</td></tr>`);
+  }
+}
+$("win").addEventListener("input", drawLevels); drawLevels();
+
+// 3. The ratio loss as a function of how often the model cuts.
+const loss = (rate, target) => ((1 - rate) * (1 - rate) + rate * rate * (target - 1)) * target / (target - 1);
+function drawCurve() {
+  const target = +$("target").value, every = +$("ratio").value;
+  $("target-value").textContent = target + " positions"; $("ratio-value").textContent = every + " positions";
+  const svg = $("curve"); svg.replaceChildren();
+  const X = e => 60 + (Math.log(e) - Math.log(2)) / (Math.log(60) - Math.log(2)) * 900, top = 1 + Math.max(loss(1 / 2, target), loss(1 / 60, target)) - 1;
+  const Y = v => 180 - (v - 1) / (top - 1 || 1) * 150;
+  let d = ""; for (let e = 2; e <= 60; e += 0.25) d += (d ? "L" : "M") + X(e).toFixed(1) + " " + Y(loss(1 / e, target)).toFixed(1);
+  svg.append(svgEl("line", { x1: 60, x2: 960, y1: 180, y2: 180, stroke: "var(--line)" }));
+  [2, 4, 8, 16, 32, 60].forEach(e => { svg.append(svgEl("text", { x: X(e), y: 198, "text-anchor": "middle" }, "every " + e)); });
+  svg.append(svgEl("line", { x1: X(target), x2: X(target), y1: 24, y2: 180, stroke: "var(--two)", "stroke-dasharray": "4 4" }));
+  svg.append(svgEl("text", { x: X(target) + 6, y: 32, fill: "var(--two)" }, "target"));
+  svg.append(svgEl("path", { d, fill: "none", stroke: "var(--ink)", "stroke-width": 2 }));
+  svg.append(svgEl("circle", { cx: X(every), cy: Y(loss(1 / every, target)), r: 7, fill: "var(--one)", stroke: "var(--surface)", "stroke-width": 2 }));
+  svg.append(svgEl("text", { x: 60, y: 214 }, "how often the model cuts (fewer cuts to the right)"));
+  $("loss-value").textContent = loss(1 / every, target).toFixed(3);
+}
+$("target").addEventListener("input", drawCurve); $("ratio").addEventListener("input", drawCurve); drawCurve();
+
+// 4. Padding. Four rows of chunks; the model really cuts one chunk in 10; what does a count over all slots say?
+function drawPadding() {
+  const shortest = +$("uneven").value / 100; $("uneven-value").textContent = Math.round(shortest * 100) + "%";
+  const rows = [1, (1 + shortest) / 2 + 0.12 * (1 - shortest), (1 + shortest) / 2 - 0.1 * (1 - shortest), shortest], slots = 60;
+  const svg = $("padding"); svg.replaceChildren();
+  let real = 0;
+  rows.forEach((share, r) => {
+    const n = Math.round(share * slots); real += n;
+    for (let s = 0; s < slots; s++) {
+      const isReal = s < n, isCut = isReal && s % 10 === 0;
+      svg.append(svgEl("rect", { x: 4 + s * 16.5, y: 10 + r * 32, width: 13.5, height: 22, rx: 2, fill: isCut ? "var(--two)" : isReal ? "var(--one-soft)" : "none", stroke: isReal ? (isCut ? "var(--two)" : "var(--one)") : "var(--pad)", "stroke-dasharray": isReal ? "" : "3 3" }));
+    }
+  });
+  svg.append(svgEl("text", { x: 4, y: 146 }, "Four recordings in one batch. Blue: a second-stage cut. Dashed: padding."));
+  const seen = real / (rows.length * slots);  // the share of slots that are real
+  $("real-rate").textContent = "1 in 10";
+  $("seen-rate").textContent = "1 in " + (10 / seen).toFixed(1);
+  $("pushed").textContent = "1 in " + (10 * seen).toFixed(1);
+}
+$("uneven").addEventListener("input", drawPadding); drawPadding();
+</script>

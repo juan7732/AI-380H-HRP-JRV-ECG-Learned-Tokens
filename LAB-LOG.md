@@ -2,6 +2,57 @@
 
 Dated record of what was tried, what failed and what changed. Newest first.
 
+## 2026-11-27, afternoon · A seed study and more data, started at the author's direction
+
+**What the author made of the night's results, on reading them (about noon).**
+
+- It is hard to tell which seed will lead a run to which part of the beat, and it is notable that the model settles on the beat at all, as a tokenizer for text settles on words.
+- The second stage pays for its budget of about one cut per beat when the heart is fast or irregular: there are not enough cuts to mark every beat.
+- He corrected the session's line that four times the parameters "bought nothing" on twelve leads: the large models did reach lower bits per sample in places. On checking, that is true for the fixed-cut models (by 0.017 and 0.028 bits) and not for learned cuts or the plain model. The line in the entry below is rewritten. His reading: size buys better compression, and that does not carry over to this probe.
+- His questions: is there a starting weight that sends a run to one particular landmark; do runs that settle on different landmarks differ in anything else; what does the spread look like over many seeds.
+- A further idea of his, for future work only: whether a model like this, with other signals, could detect something like a patent foramen ovale. No dataset here labels it and the session knows of no validated way to see it on an ECG.
+- He chose to do one large explain-back at the end, while he writes the report.
+
+**What the session checked before proposing runs.** In the three gap-signal runs, the second-stage cuts were on the R peak early in training (35% to 58% of cuts at step 200 to 400) and two of the three moved to the T wave between steps 1,200 and 4,000. So the landmark is not set at the start, and a short run would report the wrong one. The seed study runs to the end.
+
+**Started at 12:28 PM and 12:32 PM, results below when they finish.** The author allowed six hours on up to three cards; two were started, and the third experiment proposed (two more seeds of the small twelve-lead models) was dropped for lack of a card. He was offered a paid upgrade for pods with several GPUs and did not need it: single-GPU pods sharing the volume do the same.
+
+- **More data, two sizes (issue #19), on an H200.** The two-stage model, learned cuts and fixed cuts, at 12.95 and 50.3 million parameters, trained on PTB-XL's twelve leads plus the 62,920 recordings converted last night: 964,056 training sequences, of which 755,040 are new. Validation and test are PTB-XL's folds 9 and 10, unchanged, so the numbers compare with last night's large two-stage pair (1.724 learned, 1.716 fixed). Same stopping rule; a limit of 5.5 hours per run. `run_leads.sh 1 2 5.5 12leads+more 1 8x10` and the same with scale 2.
+- **The seed study, on an H100.** The two-stage model on lead II, to the end, 52 times: every combination of 7 sets of starting weights and 7 batch orders, and three exact repeats of one cell. `--seed` now sets the starting weights and `--order-seed` the batch order. Then the probe and fine-tuning on every run. `run_seeds.sh 8 7 7`; read with `seed_study.py`.
+  - What each outcome would mean: if every row of the grid has one landmark, the starting weights decide it; if every column does, the order of the data does; if the exact repeats disagree with each other, neither does and it is the arithmetic of the GPU.
+- **Twelve-lead seeds, on a second H100, started at 12:48 PM.** Correction to the paragraph above: the third experiment was not dropped. A third card became available twenty minutes later and it was started there: the small two-stage model on twelve leads, learned and fixed cuts, seeds 1, 2 and 3, and the one-stage pair at target 16 with seed 2. `run_leads.sh 1 2 4.8 12leads <seed> 8x10`.
+
+**The rotated profile: the author's idea, tested with no model (2:45 PM, on the laptop).** His question at about 2 PM: what if the trace were turned a quarter turn, so the steps along the axis are voltages, once per beat, with the beats taken from the two-stage model's cuts. The session's version of it, in `rotated_profile.py`: for every beat, and every voltage step of 1/16 mV from -1.5 to +2.5 mV (64 steps), two numbers. *How long*: the share of the beat spent at that voltage. *When*: where in the beat, from 0 to 1, the signal is at that voltage on average. A recording's vector is the average over its beats, and optionally how much the beats differ (standard deviation over beats). Same classifier, folds and intervals as the probe. Four ways of deciding what a beat is, because that is the part his idea turns on. The model's cuts were saved for folds 9 and 10 only, so the three two-stage lead II models were run once more over all 21,799 recordings (`rotated_profile.py cuts`, seconds on the GPU).
+
+Average AUROC over the five diagnostic classes, test fold, lead II:
+
+| Beats from | How long | How long and when | And how beats differ |
+|---|---|---|---|
+| No beats: the whole recording as one piece | 0.691 | | |
+| Even pieces of 77 samples | 0.691 | 0.691 | 0.739 |
+| R peak marks (PTB-XL+) | 0.697 | 0.751 | 0.788 |
+| Two-stage model's cuts, seed 1 (cuts on the T wave) | 0.658 | 0.723 | 0.740 |
+| Two-stage model's cuts, seed 2 (cuts on the spike) | 0.683 | 0.768 | 0.781 |
+| Two-stage model's cuts, seed 3 (cuts on the spike) | 0.672 | 0.741 | 0.771 |
+
+Intervals are 0.013 to 0.015 either side of each number. For reference, from the entry below: the five plain numbers score 0.680, the frozen two-stage models 0.831 to 0.835 per sample and 0.796 to 0.816 on their beat-sized vectors.
+
+- **"How long" alone is worth 0.69 with or without beats.** That is arithmetic, not a finding: the average of the beats' profiles is nearly the whole recording's profile.
+- **"When" is where the beats matter.** It adds nothing on even pieces (0.691 to 0.691) and 0.05 to 0.085 when the pieces are beats. A piece has to start at the same point of every beat for "where in the piece" to mean anything.
+- **The model's cuts serve as beats about as well as the marks do.** Seed 2: 0.768 and 0.781, against 0.751 and 0.788 for the R peak marks. The seed whose cuts sit on the T wave is lower (0.723, 0.740). One recipe, three seeds; the difference between seeds 2 and 3 (both on the spike) is as large as the difference between seed 3 and the marks, so no ordering among them is claimed.
+- **It does not reach the model.** The best row is 0.788; the frozen model is 0.83 on the same lead. The profile holds part of what the model's vectors hold.
+- **Rhythm is lost, as expected when time is taken out.** On the five rhythm labels the profiles score 0.62 to 0.74 (best 0.739, seed 2 with the spread), against 0.917 for the five plain numbers and 0.90 to 0.94 for the models.
+- Limits: the classifier's regularisation setting came out at the smallest value offered (0.01) in 31 of the 32 fits, the edge of the probe's grid; the grid was not widened after seeing that, so a stronger setting might score slightly higher. Samples before the first cut and after the last are not used. No correction for a drifting baseline. `runs/rotated/score.log`, `score-rhythm.log`; tables in `results/rotated--rotated-scores*.csv`.
+- The session had said the profile "should help with what kind of beat this is and hurt rhythm". The second half held. The first is half right: beat-aligned shape carries real signal (0.69 to 0.79), and less of it than the model.
+
+
+**Fine-tuning the twelve-lead models on the labels (started 2:33 PM; results below when they finish).** The author's stated aim at about 2 PM: to see how accurate a learned-cut model can be made at diagnosis. Until now only lead II models had been fine-tuned. `finetune.py` was changed to take twelve-lead models: every lead goes through the model as its own sequence, as in signal training, and the added layer reads a recording's twelve lead vectors side by side, which is what the frozen probe does, so frozen and fine-tuned are compared like for like. A step is 16 recordings (192 sequences). Everything else is as on lead II: learning rate 1e-4, stop after 4 passes without a better validation AUROC, fold 10 scored once from the best pass.
+
+- The session had first told the author it would train on each lead separately and average the twelve scores. It built the side-by-side version instead and told him in the same turn.
+- The changed script was checked on a lead II model against last night's log: validation AUROC 0.8494 and 0.8577 after passes 1 and 2, against 0.8495 and 0.8574.
+- Run on the H200 beside the more-data runs. Two costs of that. The more-data runs slowed from about 0.185 to 0.21 to 0.245 seconds per step, and they have a time limit, so they end with fewer steps than they would have. And the card ran out of memory twice for the small learned-cut model (once because the session ran the rotated profile's cut extraction on the same card); the more-data runs were not hit.
+- At about 3:10 PM the author extended the machines so that this afternoon's models can be fine-tuned too: the H200 may run until 9:30 PM and the seed-study H100 until 8:45 PM. Each still stops itself when its work is done. `run_finetune_queue.sh` starts each run when its model has finished training and the card has room: last night's small pair at target 32 and large learned model at 16, the small two-stage pair with three seeds, the more-data pair at both sizes, then the small learned model from fresh weights and at target 16.
+
 ## 2026-11-27 · The diagnosis probe: the models learned something about conditions, and learned cuts add nothing to it
 
 **What this entry covers.** Step 1 of the order of work agreed on Nov 27: the diagnosis probe (issue #15) on the ten models trained on Nov 26 (256 levels, lead II, one run each). Steps 2 and 3 follow below as they finish.
@@ -79,6 +130,240 @@ Plain models, vector per sample: 0.836 (small) and 0.839 (H-Net's size). Per cla
 **First reading of step 2, eight runs finished: the new encoding changes nothing that matters.** Test bits per sample 1.942 to 1.980 for learned and fixed cuts at 16 and 32 (Nov 26, 256 levels: 1.956 to 1.964); plain model at H-Net's size 2.006 (2.001). Two seeds of the same model differ by about 0.012 bits, which is as large as any gap between learned and fixed cuts seen on Nov 26.
 
 **A fault found in the released ratio loss, for two stages.** In the first two-stage smoke run the first stage went to 6.8 samples per chunk (target 8) and the second stayed at 21 samples (target 80). Cause: in a second stage, recordings with fewer chunks are padded to a common length, and the released `load_balancing_loss` averages over the padding too. Padding counts as "no cut", so the loss reads the model as cutting too rarely and pushes it to cut more. `train_hnet.py` now has its own `ratio_loss`: the same formula over real positions only, identical when nothing is padded (one stage). With it, the second stage was at 76 samples by step 200 and 78 by step 600. Every two-stage run reported here uses the corrected loss. The released code may never meet this case: it has no training script, and its authors may train without padding.
+
+**Step 3 result: a two-stage H-Net on lead II. Its second stage makes one cut per beat.** Six runs: learned cuts at both stages and fixed cuts at both stages (every 8 samples, then every 10 chunks), seeds 1, 2, 3, 1,024 levels, the stopping rule of Nov 26. Test fold. Code: `run_two.sh`, `results_table.py runs/two --all-marks`, `show_levels.py`.
+
+| | Learned cuts | Fixed cuts at both stages |
+|---|---|---|
+| Parameters | 12.95 million | 12.69 million |
+| Chunk length reached, stage 1 (target 8 samples) | 7.4 ± 0.4 | 8.0 |
+| Chunk length reached, stage 2 (target 80 samples) | 84.1 (83.4, 82.9, 86.0) | 83.2 |
+| Bits per sample, test (side measure) | 1.954 ± 0.003 | 1.940 ± 0.012 |
+
+Both stages hold their targets and nothing diverged.
+
+*Stage 2, against the R peak, one row per seed* (tolerance 50 ms; "jumps" is the rule that cuts at the largest sample-to-sample changes, with as many cuts as that stage made):
+
+| Seed | Near | Near, even | Near, jumps | Reached | Reached, even | Reached, jumps | Where the cuts sit |
+|---|---|---|---|---|---|---|---|
+| 1 | 4.5% | 13.3% | 96.9% | 3.8% | 13.0% | 68.7% | About 200 ms after the R peak: 63.7% of them within 50 ms of a T-wave onset |
+| 2 | 94.0% | 13.9% | 97.5% | 90.6% | 13.7% | 79.2% | 20 ms after the R peak; 89% of beats get exactly one |
+| 3 | 94.6% | 13.9% | 97.5% | 79.9% | 13.3% | 74.3% | 10 ms after the R peak; 70% of beats get exactly one |
+
+- **In all three seeds the second stage spends about one cut per beat:** 11.6 to 12.0 cuts per recording against 12.2 R peaks. Two seeds anchor the cut on the spike and one on the start of the T wave. The average over seeds (64.4% near, 58.1% reached) describes none of them, so the seeds are reported one by one.
+- **In seeds 2 and 3 the second stage reaches more R peaks than the largest-jumps rule** (90.6% and 79.9% against 79.2% and 74.3%), and has slightly fewer of its cuts near one (94% against 97.5%). The rule puts two cuts on tall beats and none on small ones. This is the first comparison in the project where H-Net is ahead of that rule on anything. Not claimed: that it beats a beat detector. A rule that forbids two cuts close together was not tried.
+- **Stage 1 does not pick out waves.** With a cut about every 7 samples, 23% to 36% of its cuts are within 50 ms of an R peak (even cuts 13.5%, jumps rule 57% to 62%). They come in bursts, and P-wave peaks get 10% to 17%, at or below what even cuts give. So the two stages do different things, bursts of fine pieces and beats, but not waves and beats.
+- In the picture of one atrial fibrillation recording (25 beats in ten seconds) the second stage falls behind: its budget is about 12 cuts.
+- Pictures: `figures/levels-two-c8x10-s1.png`, `-s2.png`, `-s3.png`. Every mark and both stages: `runs/two/marks-stage1.csv`, `marks-stage2.csv`.
+
+*The probe on these six runs* (average AUROC over the five classes, mean ± standard deviation over seeds; then learned minus fixed for seeds 1, 2, 3, each on the same redraws of the test fold):
+
+| Vector | Learned | Fixed | Learned minus fixed, per seed |
+|---|---|---|---|
+| Per sample | 0.833 ± 0.002 | 0.836 ± 0.004 | -0.010, +0.002, -0.002 |
+| Per stage-1 chunk | 0.818 ± 0.005 | 0.821 ± 0.007 | -0.014, +0.005, -0.002 |
+| Per stage-2 chunk | 0.805 ± 0.010 | 0.782 ± 0.008 | +0.027, +0.025, +0.017 |
+
+- **With one vector per beat-sized chunk, learned cuts classify better than fixed cuts in every seed,** and each seed's 95% interval is above zero (lowest end +0.006). The lowest learned seed (0.796) is above the highest fixed seed (0.791). This is the first result in the project where learning the cuts helps recognise conditions.
+- **It does not make the best classifier.** The vector per sample scores highest (0.83) and there learned and fixed are level, as in step 1.
+- Seed 1, whose cuts sit on the T wave, scores 0.804 on this vector, between the two seeds whose cuts sit on the spike (0.816 and 0.796). So the gain does not seem to depend on which part of the beat the cut is anchored to. Three runs; not tested further.
+- No margin was fixed before this was read (the author's decision at the start of the night), and this is one comparison of five made on these runs.
+
+**Step 2 result: stage 1 again on 1,024 levels with three seeds. Whether the cuts land on the R peak depends on the seed.** Thirty runs, lead II, test fold, mean ± standard deviation over seeds 1, 2, 3. Code: `run_batch.sh`, `results_table.py runs/batch3`.
+
+| Model | Samples per cut | Near | Near, even | Near, jumps | Reached | Reached, even | Reached, jumps | Bits per sample (side measure) |
+|---|---|---|---|---|---|---|---|---|
+| H-Net, target 4 | 3.9 ± 0.2 | 22.8 ± 3.3 | 13.3 | 37.7 ± 1.7 | 99.9 ± 0.1 | 100.0 | 100.0 | 1.945 ± 0.002 |
+| H-Net, target 8 | 7.7 ± 0.3 | 29.1 ± 9.4 | 13.4 | 61.3 ± 1.8 | 99.4 ± 0.6 | 99.4 | 100.0 | 1.948 ± 0.005 |
+| H-Net, target 16 | 15.7 ± 1.3 | 33.6 ± 17.5 | 13.5 | 84.3 ± 2.6 | 81.1 ± 28.1 | 65.8 | 99.7 | 1.951 ± 0.006 |
+| H-Net, target 32 | 30.1 ± 2.0 | 45.6 ± 25.4 | 14.0 | 90.4 ± 2.2 | 71.8 ± 33.7 | 36.7 | 95.7 | 1.950 ± 0.007 |
+| Fixed, every 4 | 4.0 | 13.4 | 13.4 | 38.3 | 100.0 | 100.0 | 100.0 | 1.924 ± 0.002 |
+| Fixed, every 8 | 8.1 | 13.5 | 13.4 | 64.5 | 99.8 | 100.0 | 100.0 | 1.946 ± 0.006 |
+| Fixed, every 16 | 16.1 | 13.4 | 13.4 | 91.6 | 68.3 | 68.2 | 99.8 | 1.962 ± 0.008 |
+| Fixed, every 32 | 32.2 | 13.0 | 13.4 | 97.4 | 33.1 | 34.1 | 98.6 | 1.971 ± 0.009 |
+| Plain, small (5.5 million) | | | | | | | | 1.990 ± 0.004 |
+| Plain, H-Net's size (11.8 million) | | | | | | | | 2.007 ± 0.003 |
+
+Near and reached are percentages against the R peak, tolerance 50 ms; "jumps" is the largest-jumps rule with the model's number of cuts.
+
+*The spread at targets 16 and 32 is not noise around one behaviour. It is two behaviours.* One row per seed:
+
+| Model | Seed | Near R peak | Reached R peak | Near T-wave onset | Reached T-wave onset | Reached P-wave peak |
+|---|---|---|---|---|---|---|
+| Target 32 | 1 | 64.0% | 98.5% | 4.8% | 8.1% | 14.8% |
+| Target 32 | 2 | 16.6% | 34.0% | 39.3% | 50.7% | 12.8% |
+| Target 32 | 3 | 56.2% | 83.0% | 5.8% | 10.3% | 17.1% |
+| Target 16 | 1 | 43.4% | 99.4% | 4.1% | 10.5% | 48.5% |
+| Target 16 | 2 | 44.0% | 95.2% | 15.4% | 41.3% | 22.2% |
+| Target 16 | 3 | 13.4% | 48.7% | 19.3% | 76.7% | 79.3% |
+
+- **Two seeds in three put their cuts on the spike. The third puts them elsewhere in the beat:** the start of the T wave at target 32, the P wave and T wave at target 16. In that seed the cuts are no nearer an R peak than evenly spaced cuts.
+- **Correction to the entry of Nov 26, night.** Its sentence "With a budget of one cut every 31 samples, H-Net puts 72% of its cuts within 50 ms of an R peak and reaches 98% of all R peaks" described one run. On three seeds of the same setup the numbers are 64% and 98.5%, 16.6% and 34.0%, 56.2% and 83.0%. The Nov 26 run was like the better two. "The cuts fall on the heartbeats" should read: in most runs the cuts fall on the R peak; in some they fall on another part of the beat. The same entry's "The fewer cuts the model is allowed, the more of them go to the beats" holds on average (22.8%, 29.1%, 33.6%, 45.6% near) and not in every seed.
+- **Against the largest-jumps rule nothing changed:** it puts 84% to 90% of its cuts near an R peak at these budgets and reaches 96% to 100%, more than any one-stage H-Net seed.
+- **Prediction, with seeds, is not simply "level".** Fixed cuts get worse as the chunks get longer (1.924, 1.946, 1.962, 1.971) and learned cuts barely do (1.945, 1.948, 1.951, 1.950). Fixed is ahead at 4 by 0.021, the two are level at 8, and learned is ahead at 16 by 0.011 and at 32 by 0.021, about two standard deviations across seeds with three seeds each. This sharpens the Nov 26 sentence "Learned cuts do not predict better than fixed cuts": true at 4 and 8, not at 16 and 32. The best model in the table is still fixed cuts every 4 samples.
+- **Chunking against no chunking:** every chunked model is ahead of both plain models by 0.02 to 0.08 bits, as on Nov 26.
+- **The check that costs nothing passed.** On 1,024 levels every model is within the seed-to-seed spread of its Nov 26 number on 256 levels (for example target 16: 1.951 ± 0.006 against 1.960; plain at H-Net's size: 2.007 ± 0.003 against 2.001).
+- Seconds per step, eight runs sharing an H100: 0.17 to 0.30.
+
+**A second probe, added during the night at the author's word: rhythm statements.** Same vectors, same classifier, same folds; the labels are the rhythm statements of PTB-XL that at least 30 test recordings carry (a rule on counts, fixed before any score was read): sinus rhythm (1,674 in the test fold), atrial fibrillation (152), sinus tachycardia (82), sinus arrhythmia (77), sinus bradycardia (64). 20,492 recordings carry at least one. `probe.py score --labels rhythm`. The session proposed it expecting beat-sized pieces to help with rhythm. The result is the opposite.
+
+| Average AUROC over the five rhythm statements | Learned cuts | Fixed cuts |
+|---|---|---|
+| Two-stage, per sample (3 seeds) | 0.903 ± 0.002 | 0.932 ± 0.008 |
+| Two-stage, per stage-1 chunk | 0.873 ± 0.007 | 0.922 ± 0.014 |
+| Two-stage, per stage-2 chunk | 0.846 ± 0.002 | 0.856 ± 0.023 |
+| One stage (Nov 26 runs, one seed), per sample, chunk 4, 8, 16, 32 | 0.921, 0.911, 0.902, 0.899 | 0.947, 0.938, 0.929, 0.908 |
+| Plain models (Nov 26), per sample | 0.900 and 0.906 | |
+| Five plain numbers per recording, no model | 0.917 | |
+| Untrained networks | 0.63 to 0.73 | |
+
+- **Fixed cuts are ahead of learned cuts in every pairing but one,** by 0.01 to 0.08, and the intervals on the paired differences exclude zero for the per-sample and stage-1 vectors in all three two-stage seeds. The exception is seed 1 at the second stage (+0.014, interval reaching below zero).
+- **Fixed-cut models are also ahead of the plain models** (0.93 to 0.95 against 0.90), and the five plain numbers (0.917) are ahead of every learned-cut model. Heart rate and its variation are two of those five numbers, and rhythm is mostly that.
+- The largest gap is on sinus arrhythmia, an irregular beat-to-beat interval: learned 0.73 and fixed 0.82 per sample in the two-stage runs, the plain numbers 0.875.
+- **A likely reason, not tested:** rhythm is timing. With fixed cuts every chunk covers the same stretch of time, so the layers that run on chunks can count time. Cuts that follow the beat remove that: a fast heart and a slow one both become "one chunk per beat". This is the question the author left open on Nov 26: how much of the timing of an ECG the architecture captures.
+
+**The author's reading of the rhythm result, and his decisions (about 3:45 AM).**
+
+- His reading: with learned cuts the time dimension is lost, so the pieces say more about what kind of beat each one is, in contrast to the others, than about how the beats are spaced in time. He asked whether the time dimension can be restored, or whether to lean into the pieces as a compressed description of beat types.
+- The session's answer, as a hypothesis: the timing is not gone, it has moved. A learned-cut model splits a recording into what each chunk is (its vector) and when the cuts fall (their positions). Every probe so far read only the vectors. Two tests follow from that, cheapest first: give the classifier the chunk lengths next to the vectors (`probe.py`, "with timing" and "timing alone"); and tell the model's inner layers how many samples passed since the previous cut (`train_hnet.py --gaps`, the class `GapSignal`, which leaves the H-Net code unchanged and starts from zero so the model begins as plain H-Net). Neither has a result yet.
+- **Goal for the large run: test learned cuts at scale.** The model to grow is the learned-cut one, with its fixed-cut twin. Not the most accurate classifier, which today would be fixed cuts at a short chunk length.
+- **Order of work from here: fine-tune on the labels, then LUDB, then the large model.**
+- Other inner architectures (a looped Transformer, a mixture of experts, recurrent connections): deferred. The session's reasons: nothing measured so far points at the inner layers as the limit, and each would be a second new thing in a run that gets one attempt.
+- **Fine-tuning, as started at 3:48 AM** (`finetune.py`): from each run's best checkpoint, one added layer reads the average of the per-sample vectors and scores the classes; every weight trains; folds 1 to 8 to train, fold 9 to stop, fold 10 once. All 36 lead II runs on 1,024 levels, both label sets, and five networks from fresh weights as the reference.
+
+**The probes on three seeds, with spread and with cut timing (scored about 4:15 AM).** All 36 lead II runs on 1,024 levels; average AUROC, mean over seeds 1, 2, 3. A typical standard deviation across seeds is 0.006 for the diagnostic classes and 0.011 for rhythm. Files: `runs/batch3/probe-scores.csv`, `probe-scores-rhythm.csv`, and the same in `runs/two/`.
+
+| Model | Diagnostic, per sample | Diagnostic, per chunk | Rhythm, per sample | Rhythm, per chunk | Rhythm, cut timing alone |
+|---|---|---|---|---|---|
+| H-Net, target 4 | 0.838 | 0.828 | 0.922 | 0.928 | 0.739 |
+| Fixed, every 4 | 0.841 | 0.834 | 0.936 | 0.941 | 0.500 |
+| H-Net, target 8 | 0.838 | 0.824 | 0.922 | 0.920 | 0.735 |
+| Fixed, every 8 | 0.840 | 0.825 | 0.939 | 0.941 | 0.500 |
+| H-Net, target 16 | 0.837 | 0.803 | 0.911 | 0.875 | 0.734 |
+| Fixed, every 16 | 0.837 | 0.810 | 0.935 | 0.936 | 0.500 |
+| H-Net, target 32 | 0.838 | 0.788 | 0.916 | 0.831 | 0.714 |
+| Fixed, every 32 | 0.836 | 0.784 | 0.912 | 0.874 | 0.500 |
+| Two-stage, learned (stage 2 chunks) | 0.833 | 0.805 | 0.903 | 0.846 | 0.702 |
+| Two-stage, fixed (stage 2 chunks) | 0.836 | 0.782 | 0.932 | 0.855 | 0.500 |
+| Plain, small | 0.836 | | 0.908 | | |
+| Plain, H-Net's size | 0.836 | | 0.908 | | |
+
+Five plain numbers per recording: 0.680 (diagnostic), 0.917 (rhythm).
+
+- **Diagnostic classes, one stage: learned and fixed cuts are level, now on three seeds.** Per sample every model is between 0.833 and 0.841, and learned minus fixed is within 0.009 of zero in all twelve pairs. Per chunk the sign changes from seed to seed.
+- **Correction to step 1 above.** Its one clear gap, target 16 per chunk at -0.027, did not repeat: on three seeds it is -0.015, -0.014 and +0.007. The caution written next to it stands; the number should not be quoted as a finding.
+- **Rhythm, one stage: fixed cuts are ahead in every seed at chunk lengths 4, 8 and 16** (per sample by 0.007 to 0.028) and level at 32 (+0.006, 0.000, +0.004). Per chunk learned cuts are behind in all twelve pairs, by up to 0.081.
+- **Keeping the spread of the vectors changes nothing:** the average, the variation and the maximum side by side score within 0.008 of the average alone, in both label sets, sometimes below it.
+- **Cut timing at the readout does not restore rhythm.** This was the session's first test of its own hypothesis, that the timing has moved into the positions of the cuts.
+  - Five numbers about the cuts alone (how many chunks, their average length, its variation, the shortest, the longest) score 0.70 to 0.74 on rhythm. That is well above guessing, so the cut positions do carry rhythm, and well below the five plain numbers (0.917).
+  - In the one two-stage seed whose second stage puts exactly one cut on 89% of beats (seed 2), those five numbers recognise a fast heart at 0.921 and a slow one at 0.936 (the plain numbers: 0.980 and 0.962), and an irregular one poorly (sinus arrhythmia 0.549). So the rate is in the cuts; the regularity, as five summary numbers, is not.
+  - Added to the chunk vectors, they raise rhythm by 0.001 to 0.009 and leave learned cuts behind fixed cuts.
+  - What this does not test: telling the model itself about the gaps during training (`--gaps`), which is a different thing from telling the classifier afterwards. Not run yet.
+
+**LUDB: the same cuts against marks placed by cardiologists (about 5 AM).** Until now every statement about the cuts used PTB-XL+, whose marks come from a program. LUDB has 200 ten-second recordings from another hospital, with every P wave, QRS complex and T wave marked by hand. The models never saw it. Lead II, brought to 100 samples per second and 1,024 levels. Only the stretch each cardiologist marked is scored (the first and last beat are left unmarked in LUDB), and the comparison cuts are placed in the same stretch. 1,831 QRS peaks. Code: `ludb.py`. Fifteen learned-cut models and one fixed-cut model as a check.
+
+| Model | Seed | Near a QRS peak | Near, even | Near, jumps | Reached | Reached, even | Reached, jumps |
+|---|---|---|---|---|---|---|---|
+| Two-stage, stage 2 | 1 | 3.6% | 12.6% | 77.7% | 3.8% | 13.9% | 67.8% |
+| Two-stage, stage 2 | 2 | 97.9% | 13.9% | 99.3% | 91.8% | 13.2% | 78.8% |
+| Two-stage, stage 2 | 3 | 99.4% | 13.9% | 99.5% | 85.2% | 13.4% | 77.2% |
+| One stage, target 32 | 1 | 81.7% | 13.8% | 96.1% | 98.6% | 29.0% | 98.1% |
+| One stage, target 32 | 2 | 11.2% | 13.8% | 93.1% | 16.3% | 23.6% | 78.3% |
+| One stage, target 32 | 3 | 60.9% | 14.1% | 89.4% | 78.8% | 29.2% | 90.1% |
+| One stage, target 16 | 1 | 46.6% | 13.4% | 87.8% | 99.1% | 56.9% | 99.9% |
+| One stage, target 16 | 2 | 50.7% | 13.5% | 86.3% | 97.7% | 65.3% | 100.0% |
+| One stage, target 16 | 3 | 15.7% | 13.6% | 92.9% | 48.7% | 63.4% | 100.0% |
+| Fixed, every 32 (check) | 1 | 13.5% | 13.5% | 97.6% | 34.4% | 34.3% | 99.2% |
+
+- **The picture from PTB-XL+ holds on hand-made marks and on recordings from elsewhere.** Seed by seed the pattern is the same: the seeds that cut on the spike in PTB-XL do so here, and the seeds that cut elsewhere (seed 2 at target 32, seed 3 at target 16, seed 1 of the two-stage model) do so here too. So "the marks come from software" does not explain any of it.
+- **The two-stage seeds that anchor on the spike are sharper here than on PTB-XL:** 97.9% and 99.4% of their second-stage cuts lie within 50 ms of a marked QRS peak, and they reach 91.8% and 85.2% of the peaks. The largest-jumps rule with the same number of cuts reaches 78.8% and 77.2%.
+- Two-stage seed 1 puts its second-stage cuts on the T wave here as well: 50.4% within 50 ms of a marked T-wave peak and 55.0% of T-wave peaks reached (evenly spaced: 11.2% and 14.0%).
+- The fixed-cut model scores what evenly spaced cuts score, as it must.
+- Bits per sample on LUDB, a dataset the models were not trained on: 1.74 to 1.79 for all sixteen. Not comparable with the PTB-XL test fold number; it shows only that the models carry over.
+- Limits: 200 recordings; lead II; LUDB was recorded at 500 samples per second and brought down to 100 with a standard resampling filter, which may not be what PTB-XL's authors used.
+
+**Fine-tuning on the labels (finished about 6 AM).** The frozen probe asks what is already in a model's vectors. Here every weight keeps training, now on the labels, from each run's best checkpoint: one added layer reads the average of the per-sample vectors. Folds 1 to 8 to train, fold 9 to choose the pass, fold 10 once. All 36 lead II runs on 1,024 levels, three seeds; five networks trained on the labels from fresh weights as the reference (one seed each). Average AUROC on the test fold, mean ± standard deviation over seeds. Code: `finetune.py`. Files: `runs/finetune/finetune-summary-diagnostic.csv`, `-rhythm.csv`.
+
+| Model | Diagnostic, learned | Diagnostic, fixed | Rhythm, learned | Rhythm, fixed |
+|---|---|---|---|---|
+| One stage, chunk 4 | 0.849 ± 0.001 | 0.855 ± 0.003 | 0.944 ± 0.002 | 0.960 ± 0.003 |
+| One stage, chunk 8 | 0.850 ± 0.003 | 0.853 ± 0.003 | 0.937 ± 0.007 | 0.961 ± 0.003 |
+| One stage, chunk 16 | 0.850 ± 0.003 | 0.850 ± 0.001 | 0.936 ± 0.004 | 0.956 ± 0.004 |
+| One stage, chunk 32 | 0.851 ± 0.001 | 0.848 ± 0.001 | 0.933 ± 0.005 | 0.931 ± 0.008 |
+| Two stages, 8 then 10 | 0.848 ± 0.004 | 0.852 ± 0.002 | 0.928 ± 0.013 | 0.941 ± 0.011 |
+| Plain, small and H-Net's size | 0.844 ± 0.002 and 0.844 ± 0.002 | | 0.932 ± 0.003 and 0.929 ± 0.006 | |
+
+From fresh weights, never trained on the signal (one seed): diagnostic 0.764 (plain), 0.783 (fixed, 16), 0.799 (learned, 16), 0.790 (two-stage fixed), 0.794 (two-stage learned); rhythm 0.698, 0.822, 0.814, 0.837, 0.835.
+
+- **Training on the signal first is worth 0.05 to 0.08 AUROC on the diagnostic classes and 0.10 to 0.23 on rhythm** against the same network trained on the labels alone. This is the clearest gain in the project, and every kind of model gets it.
+- **Fine-tuning adds about 0.012 over the frozen probe on the diagnostic classes** (0.838 to 0.850) and about 0.02 on rhythm. The best pass is the second or third; after that the models overfit the 17,084 labelled recordings.
+- **Diagnostic classes: learned and fixed cuts are within 0.006 of each other everywhere.** The small differences have a pattern that repeats in all three seeds: fixed ahead at chunk 4 (0.855 against 0.849), learned ahead at chunk 32 (0.851 against 0.848). It is the same crossover as in prediction of the signal: fixed cuts lose ground as chunks get longer and learned cuts do not. The size of it, a few thousandths, is too small to matter for a classifier.
+- **Chunked models are ahead of plain models in every seed** (0.848 to 0.855 against 0.844).
+- **Rhythm: fixed cuts stay ahead even when the whole model can adapt,** by 0.016 at chunk 4, 0.024 at 8 and 0.020 at 16; level at 32; and by 0.013 for two stages, where the seed spread is as large as the gap. Learned-cut models end level with the plain models (0.93 to 0.94). So the timing lost with learned cuts is not something a classifier can simply be trained to find again in the model as it is.
+- From fresh weights the order is different: learned cuts are level with or ahead of fixed cuts (0.799 against 0.783 on diagnosis). One seed each; not a finding.
+- Limits: one head (the average over samples); one learning rate, not tuned; lead II.
+
+**The gap signal: telling the model how much time passed between cuts (finished about 7:40 AM).** Two-stage model on lead II, targets 8 then 10, seeds 1, 2, 3, with `--gaps`: every chunk's vector gets a learned addition for "this many samples since the previous cut". Compared with the same model without it (step 3 above) and with fixed cuts.
+
+| Measure (mean ± standard deviation over three seeds) | Learned cuts with the gap signal | Learned cuts without | Fixed cuts |
+|---|---|---|---|
+| Bits per sample, test (side measure) | 1.954 ± 0.005 | 1.954 ± 0.003 | 1.940 ± 0.012 |
+| Probe, rhythm, per sample | 0.911 ± 0.001 | 0.903 ± 0.002 | 0.932 ± 0.008 |
+| Probe, rhythm, per stage-1 chunk | 0.887 ± 0.016 | 0.873 ± 0.007 | 0.922 ± 0.014 |
+| Probe, rhythm, per stage-2 chunk | 0.853 ± 0.017 | 0.846 ± 0.002 | 0.856 ± 0.023 |
+| Probe, diagnostic, per sample | 0.832 ± 0.002 | 0.833 ± 0.002 | 0.836 ± 0.004 |
+| Probe, diagnostic, per stage-2 chunk | 0.802 ± 0.012 | 0.805 ± 0.010 | 0.782 ± 0.008 |
+| Fine-tuned, rhythm | 0.930 ± 0.006 | 0.928 ± 0.013 | 0.941 ± 0.011 |
+| Fine-tuned, diagnostic | 0.850 ± 0.003 | 0.848 ± 0.004 | 0.852 ± 0.002 |
+
+- **The gap signal recovers a little rhythm and not the gap to fixed cuts.** In the frozen probe rhythm rises by 0.008 per sample and 0.014 per stage-1 chunk; fixed cuts are still 0.02 to 0.04 ahead. After fine-tuning the three are within their seed spreads of each other.
+- It changes nothing for prediction or for the diagnostic classes.
+- **Where the second stage cuts moved again:** with the gap signal, seeds 1 and 2 put their second-stage cuts at the start of the T wave (58.5% and 49.6% of cuts within 50 ms of one) and seed 3 splits between the R peak (38.5%) and the T wave. Without it, two seeds of three were on the R peak. Three runs each; this may be seed-to-seed variation and not an effect of the signal.
+- So the author's question, whether the time dimension can be restored, has this answer so far: not by telling the classifier where the cuts are, and only slightly by telling the inner layers how long each chunk lasted. Not tried: a signal for absolute time instead of the gap; rotary positions counted in samples instead of chunks.
+
+**Step 4 result: all twelve leads, pooled, two sizes of model (finished 8:55 AM).** Each lead of each recording is its own sequence: 209,016 for training, 26,196 for validation, 26,376 for testing. One seed per model. Every run stopped by the stopping rule (6 measurements, 6,000 steps, without a better validation loss), none by the time limit. Bits per sample here are on the twelve-lead test fold and do not compare with the lead II numbers above. Code: `run_leads.sh`, `results_table.py runs/leads --encoding 12leads`.
+
+| Model | Parameters | Best step | Bits per sample, test | Samples per cut | Near R peak | Near, jumps | Reached | Reached, even | Reached, jumps |
+|---|---|---|---|---|---|---|---|---|---|
+| Small, learned, target 16 | 11.9 M | 53,000 | 1.731 | 13.1 | 80.1% | 87.7% | 99.9% | 79.8% | 99.9% |
+| Small, fixed, every 16 | 11.8 M | 44,000 | 1.743 | 16.1 | 13.4% | 93.3% | 68.2% | 68.2% | 99.8% |
+| Small, learned, target 32 | 11.9 M | 64,000 | 1.736 | 28.8 | 41.0% | 92.4% | 72.4% | 38.7% | 99.2% |
+| Small, fixed, every 32 | 11.8 M | 52,000 | 1.755 | 32.2 | 13.0% | 97.3% | 33.1% | 34.1% | 98.7% |
+| Small, plain | 11.8 M | 82,000 | 1.717 | | | | | | |
+| Large, learned, target 16 | 46.2 M | 51,000 | 1.735 | 17.4 | 38.4% | 87.8% | 95.8% | 60.3% | 99.7% |
+| Large, fixed, every 16 | 45.7 M | 52,000 | 1.726 | 16.1 | 13.4% | 93.3% | 68.2% | 68.2% | 99.8% |
+| Large, learned, target 32 | 46.2 M | 46,000 | 1.737 | 31.8 | 45.3% | 93.9% | 74.9% | 35.3% | 97.0% |
+| Large, fixed, every 32 | 45.7 M | 82,000 | 1.727 | 32.2 | 13.0% | 97.3% | 33.1% | 34.1% | 98.7% |
+| Large, plain | 44.9 M | 29,000 | 1.725 | | | | | | |
+| Large, two stages, learned (stage 1) | 50.3 M | 49,000 | 1.724 | 7.3 | 40.1% | 63.5% | 99.7% | 98.7% | 100.0% |
+| Large, two stages, fixed | 49.3 M | 69,000 | 1.716 | 8.1 | 13.5% | 69.1% | 99.8% | 100.0% | 100.0% |
+
+Marks are each lead's own, from PTB-XL+. The largest-jumps rule and the even cuts use the model's number of cuts.
+
+- **Four times the parameters helped the fixed-cut models and nothing else.** With fixed cuts the large model is ahead of the small one by 0.017 bits at 16 and by 0.028 at 32. With learned cuts the two sizes are level (1.731 and 1.735 at 16; 1.736 and 1.737 at 32), and the plain model is slightly worse when large (1.725 against 1.717). The best of each size tie: the small plain model (1.717) and the large two-stage model with fixed cuts (1.716). All twelve are between 1.716 and 1.755 bits. One seed each, with a seed-to-seed spread of 0.003 to 0.009 on lead II, so only the two fixed-cut gaps stand clear of that. (An earlier wording of this line, "bought nothing", was too strong; the author pointed it out on reading the table.) Better prediction did not carry over to the probe: the large fixed-cut models score the same on diagnosis as the small ones.
+- **Learned against fixed on twelve leads has no consistent sign.** Small models: learned ahead at 16 (by 0.012) and at 32 (by 0.019). Large models: fixed ahead at 16 (by 0.009), at 32 (by 0.010) and for two stages (by 0.008). One seed.
+- **Unlike on lead II, chunking does not beat the plain model here:** the small plain model is ahead of every small chunked model. It also trained longest (82,000 steps).
+- **The cuts fall on the R peak on every lead, including the chest leads.** The small model with target 16 puts 80.1% of its cuts within 50 ms of an R peak and reaches 99.9% of them; by lead that is 71% to 86% near and 100% reached on all twelve. It does so with a cut every 13.1 samples, more often than its target. The largest-jumps rule with the same budget: 87.7% and 99.9%.
+- The large model with target 32 does it better on the chest leads (V2 to V6: 53% to 63% near, 89% to 95% reached) than on the limb leads (27% to 43%, 51% to 75%).
+- **The large two-stage model again spends about one second-stage cut per beat (one every 79.6 samples), this time anchored on the P wave:** 46.5% of second-stage cuts within 50 ms of a P-wave peak and 44.6% of P-wave peaks reached (evenly spaced: 13.4% and 13.8%); R peak 17.6% and 13.1%. With the lead II runs that makes three landmarks seen across seeds: the R peak, the start of the T wave, and the P wave.
+- **The probe on twelve leads** (frozen models; a recording's vector is its twelve lead vectors side by side, so 3,072 numbers for the small models and 6,144 for the large; same classifier, folds and labels as before; one seed per model):
+
+  | Model | Diagnostic, per sample | Diagnostic, per chunk | Rhythm, per sample | Rhythm, per chunk |
+  |---|---|---|---|---|
+  | Small, learned 16 / fixed 16 | 0.910 / 0.914 | 0.906 / 0.901 | 0.959 / 0.959 | 0.961 / 0.966 |
+  | Small, learned 32 / fixed 32 | 0.911 / 0.908 | 0.911 / 0.894 | 0.958 / 0.959 | 0.960 / 0.966 |
+  | Large, learned 16 / fixed 16 | 0.911 / 0.911 | 0.886 / 0.891 | 0.961 / 0.958 | 0.966 / 0.967 |
+  | Large, learned 32 / fixed 32 | 0.911 / 0.914 | 0.893 / 0.800 | 0.953 / 0.958 | 0.888 / 0.795 |
+  | Large, two stages, learned / fixed (chunks of stage 2) | 0.907 / 0.910 | 0.854 / 0.812 | 0.953 / 0.958 | 0.940 / 0.844 |
+  | Plain, small / large | 0.915 / 0.911 | | 0.952 / 0.953 | |
+
+  - **With twelve leads a frozen model reaches 0.91 on the diagnostic classes,** against 0.84 on lead II. The benchmark paper's best single model, trained on the labels with twelve leads, reports 0.930. Still not a like-for-like comparison (their model is trained end to end; this is a linear classifier on a frozen model), but the gap is now 0.02, not 0.09.
+  - **Per sample, learned and fixed cuts are level on both label sets** (within 0.005 everywhere). The rhythm gap seen on lead II (fixed ahead by about 0.02) is not there on twelve leads. One seed; and the vectors are twelve times wider here, which gives the classifier more to work with.
+  - **At the beat-sized level learned cuts are ahead again, by more:** stage-2 chunks of the two-stage model score 0.854 against 0.812 on diagnosis and 0.940 against 0.844 on rhythm. Same direction as the three lead II seeds (+0.02 on diagnosis); one seed here.
+  - The large fixed-cut model at 32 has an odd weak chunk vector (0.800 and 0.795). Not looked into.
+- Limits: one seed per model. The pooled model does not know which lead it is reading. Seconds per step are not reported for this batch: the logged values are from the last stretch, when few runs were left on the card.
+
+**More recordings, prepared and not yet used (issue #19).** Five sources of the PhysioNet Challenge 2021 collection (Creative Commons Attribution 4.0) were downloaded straight onto the H200 and converted with `more_data.py` to the project's form: twelve leads, 100 samples per second, the first 10 seconds, 1,024 levels. 62,920 recordings kept of 63,837 found: Ningbo 32,165, Chapman-Shaoxing 10,246, Georgia 10,238, CPSC 2018 6,842, CPSC 2018 extra 3,429. Skipped: 739 whose signal file had not arrived, and 178 with missing values, shorter than 10 seconds or unreadable. The collection lists about 65,800 recordings for these sources, so about 2,000 were not fetched at all. The spread of the signal is 0.20 to 0.27 mV per source (PTB-XL lead II: 0.165), and 0.1% to 1.6% of recordings touch the ends of the scale. The file is on the volume (`data/encoded/more12_100hz_1024.npz`, 438 MB). The collection's own copy of PTB-XL was left out, because it contains this project's test recordings. No model has been trained on it; a loader that adds it to training is not written.
 
 **Errors and dead ends of the night.**
 

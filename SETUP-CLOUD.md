@@ -115,8 +115,8 @@ The plain baseline (`baseline.py`, unchanged) trains at 0.10 seconds per step on
 | Nov 26 | H-Net smoke run, four chunk targets to 12,000 steps, plain baseline to 12,000 (H100, $4.39 an hour) | 6:23 PM to 7:58 PM, 1 hour 35 minutes, about 35 of them idle | about $7.00 |
 | Nov 26 | Stage 1 batch: 13 runs side by side (H200, $5.29 an hour) | about 10:00 PM to 11:01 PM, 62 minutes | about $5.50 |
 
-| Nov 27 | Probe vectors, step 2 batch of 30 runs, then the small twelve-lead runs (H100, $4.39 an hour) | from 1:09 AM; still running when this was written | to be filled in |
-| Nov 27 | Two-stage runs, sizing, then the large twelve-lead runs (H200, $5.29 an hour) | from about 1:58 AM, idle until 2:08 AM while the SSH key was fixed; still running when this was written | to be filled in |
+| Nov 27 | Probe vectors, step 2 batch of 30 runs, LUDB, then seven twelve-lead runs (H100, $4.39 an hour) | 1:09 AM to about 8:30 AM, 7 hours 20 minutes; stopped itself | about $32 |
+| Nov 27 | Two-stage runs, sizing, five large twelve-lead runs, fine-tuning, the gap-signal test, the data download (H200, $5.29 an hour) | 1:58 AM to 9:07 AM, 7 hours 10 minutes; idle until 2:08 AM while the SSH key was fixed | about $38 |
 
 Amounts are worked out from the times and are to be checked against the RunPod bill.
 

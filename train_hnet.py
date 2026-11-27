@@ -16,6 +16,9 @@ The model is trained on two losses added together:
 With two numbers after --chunk the model has two stages. The first stage cuts the samples into chunks, about one every
 8 samples in the example. The second stage cuts that sequence of chunks again, about one every 10 chunks, so its pieces
 are about 80 samples long. Each stage has its own ratio loss. A second-stage cut is always also a first-stage cut.
+
+With --gaps the layers that run on chunks are told how many samples passed since the previous cut (GapSignal below).
+Without it they see the chunks in order but not how long each one lasted, so a fast and a slow heartbeat look alike.
 """
 
 import argparse
@@ -30,6 +33,7 @@ import torch.nn.functional as F
 from hnet.models.config_hnet import AttnConfig, HNetConfig, SSMConfig
 from hnet.models.mixer_seq import HNetForCausalLM
 from hnet.modules.dc import RoutingModuleOutput
+from hnet.modules.utils import apply_optimization_params
 from hnet.utils.train import group_params
 
 from ecg_data import ENCODINGS, LEVELS, TEST_FOLD, TRAIN_FOLDS, VAL_FOLD, load_encoded
@@ -42,6 +46,7 @@ WARMUP_STEPS = 200
 EVAL_EVERY = 200
 EVAL_BATCH = 64             # recordings per pass when measuring. Was 256 on Nov 26; with 1,024 scores per sample that needs too much GPU memory when many runs share a card
 KEEP_CUTS_FOR = 64           # validation recordings whose cuts are saved at every evaluation
+MAX_GAP = 255                # the longest gap between two cuts that gets its own vector, in samples (2.55 seconds); longer ones share it
 DEVICE = "cuda"
 
 
@@ -68,7 +73,43 @@ class FixedCuts(torch.nn.Module):
         )
 
 
-def build_model(cuts, chunk, levels=LEVELS, scale=1):
+class GapSignal(torch.nn.Module):
+    """Tells the layers that run on chunks how much time passed between cuts (added Nov 27, 2026; not part of H-Net).
+
+    H-Net hands its inner layers one vector per chunk, in order. Nothing says how long a chunk lasted. This adds to
+    every chunk's vector a learned vector for "this many samples since the previous cut". There is one such vector
+    for each gap from 0 to MAX_GAP samples; they start at zero, so at the start of training the model is exactly H-Net.
+
+    It works through two hooks, so the H-Net code is unchanged: one remembers where the chunking step cut, the other
+    adds the gap vectors to the chunks just before the inner layers receive them. Only the past is used: the gap
+    of a chunk is known at the moment that chunk starts.
+    """
+
+    def __init__(self, stage, width, before=None):
+        super().__init__()
+        self.before = before  # the GapSignal of the stage outside this one, or None for the first stage
+        self.vectors = torch.nn.Embedding(MAX_GAP + 1, width, device=DEVICE)
+        torch.nn.init.zeros_(self.vectors.weight)
+        stage.routing_module.register_forward_hook(self.remember_cuts)
+        stage.main_network.register_forward_pre_hook(self.add_to_chunks, with_kwargs=True)
+
+    def remember_cuts(self, layer, inputs, output):
+        self.cuts = output.boundary_mask  # (recordings, positions): True where a chunk starts
+
+    def add_to_chunks(self, layer, inputs, named_inputs):
+        chunks = inputs[0]  # (recordings, most chunks in the batch, width)
+        cuts = self.cuts
+        positions = cuts.shape[1]
+        # The sample at which each position of this stage starts. First stage: positions are samples. Second: they are first-stage chunks.
+        starts_at = self.before.chunk_starts if self.before is not None else torch.arange(positions, device=cuts.device).expand_as(cuts)
+        # The same reordering H-Net's chunking uses: the positions where a chunk starts come first, in order.
+        order = torch.argsort(torch.arange(positions, device=cuts.device)[None, :] + (~cuts).long() * positions, dim=1)[:, : chunks.shape[1]]
+        self.chunk_starts = starts_at.gather(1, order)  # the sample at which each chunk starts
+        gap = torch.diff(self.chunk_starts, dim=1, prepend=self.chunk_starts[:, :1]).clamp(0, MAX_GAP)  # samples since the previous cut; 0 for the first chunk
+        return (chunks + self.vectors(gap).to(chunks.dtype),) + inputs[1:], named_inputs
+
+
+def build_model(cuts, chunk, levels=LEVELS, scale=1, gaps=False):
     """A small H-Net. chunk is a list: one target chunk length gives one stage of chunking, two give two stages.
     scale multiplies every width: 2 gives a model with about four times the parameters.
 
@@ -101,7 +142,15 @@ def build_model(cuts, chunk, levels=LEVELS, scale=1):
         for every in chunk:  # the outer stage first, then the one inside it
             stage.routing_module = FixedCuts(int(every))
             stage = stage.main_network
-    model.apply_lr_multiplier(LR_MULTIPLIERS[len(chunk)])
+    multipliers = LR_MULTIPLIERS[len(chunk)]
+    model.apply_lr_multiplier(multipliers)
+    if gaps:
+        signals, stage = [], model.backbone
+        for number in range(len(chunk)):  # one per stage of chunking, the outer one first
+            signals.append(GapSignal(stage, widths[number], signals[-1] if signals else None))
+            apply_optimization_params(signals[-1].vectors.weight, lr_multiplier=multipliers[number + 1])  # learns at the rate of the layers it feeds
+            stage = stage.main_network
+        model.gap_signals = torch.nn.ModuleList(signals)
     return model
 
 
@@ -166,12 +215,15 @@ def main():
     parser.add_argument("--cuts", default="learned", choices=["learned", "fixed"], help="learned: H-Net chooses. fixed: one every --chunk samples")
     parser.add_argument("--encoding", default="1024", choices=list(ENCODINGS))
     parser.add_argument("--seed", type=int, default=0, help="sets the starting weights and the order of the batches")
+    parser.add_argument("--order-seed", type=int, default=None, help="sets the order of the batches only (default: the same as --seed). With --seed this separates the two")
     parser.add_argument("--scale", type=int, default=1, help="multiplies every width of the model. 2: about four times the parameters")
+    parser.add_argument("--gaps", action="store_true", help="tell the layers that run on chunks how many samples passed since the previous cut")
     parser.add_argument("--eval-every", type=int, default=EVAL_EVERY, help="steps between evaluations. With twelve leads the validation set is twelve times larger, so evaluate less often")
     parser.add_argument("--steps", type=int, default=400, help="train until this step")
     parser.add_argument("--patience", type=int, default=0, help="stop after this many evaluations without a better validation loss (0: never)")
     parser.add_argument("--hours", type=float, default=0, help="stop training after this many hours and finish as usual from the best checkpoint (0: no limit). For runs left unattended")
     parser.add_argument("--resume", action="store_true", help="continue from the saved checkpoint")
+    parser.add_argument("--best-only", action="store_true", help="at the end, delete the latest checkpoint and keep only the best one (saves disk when there are many runs)")
     args = parser.parse_args()
     checkpoint, best_checkpoint = Path(f"checkpoints/{args.name}.pt"), Path(f"checkpoints/{args.name}-best.pt")
     log, cuts_file, best_file = Path(f"runs/{args.name}.csv"), Path(f"runs/{args.name}-cuts.npz"), Path(f"runs/{args.name}-best.npz")
@@ -182,7 +234,7 @@ def main():
     test = torch.from_numpy(levels[fold == TEST_FOLD]).to(DEVICE)
 
     torch.manual_seed(args.seed)  # the starting weights are drawn here
-    model = build_model(args.cuts, args.chunk, ENCODINGS[args.encoding][0], args.scale)
+    model = build_model(args.cuts, args.chunk, ENCODINGS[args.encoding][0], args.scale, args.gaps)
     optimizer = torch.optim.AdamW(group_params(model), lr=LEARNING_RATE)
     step, history, saved_cuts = 0, [], {"ecg_id": ecg_id[fold == VAL_FOLD][:KEEP_CUTS_FOR]}
     if args.resume:
@@ -192,10 +244,11 @@ def main():
         step, history = saved["step"], saved["history"]
         saved_cuts = dict(np.load(cuts_file))
         print(f"resumed at step {step}: validation now {evaluate(model, val, args.chunk)[0]:.4f}, when saved {history[-1]['val_bits']:.4f}")
-    print(f"{sum(p.numel() for p in model.parameters()):,} parameters; {args.cuts} cuts, target chunk {' then '.join(str(c) for c in args.chunk)}; encoding {args.encoding}, seed {args.seed}; "
+    print(f"{sum(p.numel() for p in model.parameters()):,} parameters; {args.cuts} cuts{' with gap signal' if args.gaps else ''}, target chunk {' then '.join(str(c) for c in args.chunk)}; encoding {args.encoding}, seed {args.seed}; "
           f"{len(train)} training and {len(val)} validation recordings", flush=True)
 
-    torch.manual_seed(args.seed * 1_000_000 + step)  # the order of the batches. A resumed run draws different batches from the ones already seen
+    order_seed = args.seed if args.order_seed is None else args.order_seed
+    torch.manual_seed(order_seed * 1_000_000 + step)  # the order of the batches. A resumed run draws different batches from the ones already seen
     recent, started, began = [], time.time(), time.time()
     while step < args.steps:
         for group in optimizer.param_groups:
@@ -254,6 +307,8 @@ def main():
     np.savez_compressed(best_file, step=best_state["step"], val_bits=val_bits, test_bits=test_bits, val_cuts=val_cuts[0], val_ecg_id=ecg_id[fold == VAL_FOLD],
                         test_cuts=test_cuts[0], test_ecg_id=ecg_id[fold == TEST_FOLD], **second)
     lengths = lambda found: ", ".join(f"{c:.2f}" for c in found)
+    if args.best_only:
+        checkpoint.unlink()
     print(f"best step {best_state['step']}: validation {val_bits:.4f} (chunk {lengths(val_chunk)}), test {test_bits:.4f} (chunk {lengths(test_chunk)})", flush=True)
 
 

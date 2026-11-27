@@ -1,0 +1,85 @@
+learned,fixed,vector,learned minus fixed,low,high
+hnet-c16-s1,fixed-c16-s1,chunks,-0.0153,-0.026,-0.0049
+hnet-c16-s1,fixed-c16-s1,chunks with timing,-0.0139,-0.0247,-0.0033
+hnet-c16-s1,fixed-c16-s1,chunks timing alone,0.0799,0.0628,0.0971
+hnet-c16-s1,fixed-c16-s1,chunks with spread,-0.0172,-0.0282,-0.0063
+hnet-c16-s1,fixed-c16-s1,chunks_weighted,-0.0172,-0.0282,-0.0066
+hnet-c16-s1,fixed-c16-s1,samples,0.0008,-0.0047,0.0063
+hnet-c16-s1,fixed-c16-s1,samples with spread,-0.0012,-0.0071,0.0046
+hnet-c16-s2,fixed-c16-s2,chunks,-0.0144,-0.0245,-0.0041
+hnet-c16-s2,fixed-c16-s2,chunks with timing,-0.0132,-0.0231,-0.0028
+hnet-c16-s2,fixed-c16-s2,chunks timing alone,0.1084,0.091,0.1254
+hnet-c16-s2,fixed-c16-s2,chunks with spread,-0.0117,-0.0223,-0.0015
+hnet-c16-s2,fixed-c16-s2,chunks_weighted,-0.0117,-0.0217,-0.0014
+hnet-c16-s2,fixed-c16-s2,samples,-0.0031,-0.0089,0.0023
+hnet-c16-s2,fixed-c16-s2,samples with spread,-0.0051,-0.0108,0.0009
+hnet-c16-s3,fixed-c16-s3,chunks,0.0073,0.0001,0.0148
+hnet-c16-s3,fixed-c16-s3,chunks with timing,0.0079,0.0006,0.0155
+hnet-c16-s3,fixed-c16-s3,chunks timing alone,0.1381,0.122,0.1539
+hnet-c16-s3,fixed-c16-s3,chunks with spread,0.006,-0.002,0.0153
+hnet-c16-s3,fixed-c16-s3,chunks_weighted,0.0085,0.0019,0.0156
+hnet-c16-s3,fixed-c16-s3,samples,0.0016,-0.0037,0.0062
+hnet-c16-s3,fixed-c16-s3,samples with spread,0.0073,0.001,0.0133
+hnet-c32-s1,fixed-c32-s1,chunks,-0.0115,-0.0235,0.0006
+hnet-c32-s1,fixed-c32-s1,chunks with timing,-0.0108,-0.0226,0.0012
+hnet-c32-s1,fixed-c32-s1,chunks timing alone,0.0949,0.0777,0.1113
+hnet-c32-s1,fixed-c32-s1,chunks with spread,-0.0185,-0.0301,-0.0077
+hnet-c32-s1,fixed-c32-s1,chunks_weighted,-0.0104,-0.023,0.002
+hnet-c32-s1,fixed-c32-s1,samples,0.0087,0.0031,0.0138
+hnet-c32-s1,fixed-c32-s1,samples with spread,0.0066,0.0008,0.0133
+hnet-c32-s2,fixed-c32-s2,chunks,0.0203,0.009,0.0308
+hnet-c32-s2,fixed-c32-s2,chunks with timing,0.0203,0.0088,0.0309
+hnet-c32-s2,fixed-c32-s2,chunks timing alone,0.0911,0.0766,0.1061
+hnet-c32-s2,fixed-c32-s2,chunks with spread,0.017,0.0041,0.0298
+hnet-c32-s2,fixed-c32-s2,chunks_weighted,0.0216,0.0099,0.0329
+hnet-c32-s2,fixed-c32-s2,samples,-0.0035,-0.0086,0.0023
+hnet-c32-s2,fixed-c32-s2,samples with spread,-0.0046,-0.0105,0.0013
+hnet-c32-s3,fixed-c32-s3,chunks,0.0045,-0.0077,0.0162
+hnet-c32-s3,fixed-c32-s3,chunks with timing,0.004,-0.0082,0.0159
+hnet-c32-s3,fixed-c32-s3,chunks timing alone,0.1454,0.1312,0.16
+hnet-c32-s3,fixed-c32-s3,chunks with spread,0.0023,-0.0097,0.0146
+hnet-c32-s3,fixed-c32-s3,chunks_weighted,0.0021,-0.0097,0.0142
+hnet-c32-s3,fixed-c32-s3,samples,0.0026,-0.0032,0.0081
+hnet-c32-s3,fixed-c32-s3,samples with spread,-0.0003,-0.0057,0.0051
+hnet-c4-s1,fixed-c4-s1,chunks,-0.0098,-0.0164,-0.0037
+hnet-c4-s1,fixed-c4-s1,chunks with timing,-0.0095,-0.0165,-0.0036
+hnet-c4-s1,fixed-c4-s1,chunks timing alone,0.1736,0.1588,0.1887
+hnet-c4-s1,fixed-c4-s1,chunks with spread,-0.0082,-0.0149,-0.0013
+hnet-c4-s1,fixed-c4-s1,chunks_weighted,-0.011,-0.0171,-0.005
+hnet-c4-s1,fixed-c4-s1,samples,0.0021,-0.0033,0.0071
+hnet-c4-s1,fixed-c4-s1,samples with spread,0.0062,0.001,0.012
+hnet-c4-s2,fixed-c4-s2,chunks,-0.0053,-0.012,0.0014
+hnet-c4-s2,fixed-c4-s2,chunks with timing,-0.0054,-0.0122,0.0012
+hnet-c4-s2,fixed-c4-s2,chunks timing alone,0.1071,0.0906,0.1234
+hnet-c4-s2,fixed-c4-s2,chunks with spread,-0.0097,-0.0175,-0.0021
+hnet-c4-s2,fixed-c4-s2,chunks_weighted,-0.0019,-0.0082,0.0047
+hnet-c4-s2,fixed-c4-s2,samples,-0.0081,-0.0138,-0.0027
+hnet-c4-s2,fixed-c4-s2,samples with spread,-0.0023,-0.0078,0.0037
+hnet-c4-s3,fixed-c4-s3,chunks,-0.0037,-0.0111,0.0032
+hnet-c4-s3,fixed-c4-s3,chunks with timing,-0.0035,-0.0109,0.0034
+hnet-c4-s3,fixed-c4-s3,chunks timing alone,0.1681,0.153,0.1819
+hnet-c4-s3,fixed-c4-s3,chunks with spread,-0.0106,-0.0183,-0.0031
+hnet-c4-s3,fixed-c4-s3,chunks_weighted,-0.0019,-0.0083,0.0043
+hnet-c4-s3,fixed-c4-s3,samples,-0.002,-0.0073,0.0032
+hnet-c4-s3,fixed-c4-s3,samples with spread,-0.0064,-0.0122,-0.001
+hnet-c8-s1,fixed-c8-s1,chunks,-0.0013,-0.0084,0.0053
+hnet-c8-s1,fixed-c8-s1,chunks with timing,-0.0017,-0.0088,0.0049
+hnet-c8-s1,fixed-c8-s1,chunks timing alone,0.1792,0.1639,0.1943
+hnet-c8-s1,fixed-c8-s1,chunks with spread,-0.0018,-0.0096,0.0064
+hnet-c8-s1,fixed-c8-s1,chunks_weighted,0.0003,-0.0058,0.0064
+hnet-c8-s1,fixed-c8-s1,samples,0.0007,-0.0046,0.006
+hnet-c8-s1,fixed-c8-s1,samples with spread,-0.0002,-0.0057,0.0054
+hnet-c8-s2,fixed-c8-s2,chunks,0.0004,-0.0065,0.0073
+hnet-c8-s2,fixed-c8-s2,chunks with timing,0.0004,-0.0064,0.0075
+hnet-c8-s2,fixed-c8-s2,chunks timing alone,0.0788,0.0626,0.095
+hnet-c8-s2,fixed-c8-s2,chunks with spread,-0.005,-0.0123,0.0025
+hnet-c8-s2,fixed-c8-s2,chunks_weighted,-0.0002,-0.0073,0.0067
+hnet-c8-s2,fixed-c8-s2,samples,-0.006,-0.0119,-0.0008
+hnet-c8-s2,fixed-c8-s2,samples with spread,-0.0029,-0.0086,0.0027
+hnet-c8-s3,fixed-c8-s3,chunks,-0.0015,-0.0084,0.0053
+hnet-c8-s3,fixed-c8-s3,chunks with timing,-0.0012,-0.0081,0.0055
+hnet-c8-s3,fixed-c8-s3,chunks timing alone,0.167,0.1502,0.1814
+hnet-c8-s3,fixed-c8-s3,chunks with spread,-0.0012,-0.0099,0.0064
+hnet-c8-s3,fixed-c8-s3,chunks_weighted,0.0036,-0.0033,0.0106
+hnet-c8-s3,fixed-c8-s3,samples,0.0005,-0.0045,0.0058
+hnet-c8-s3,fixed-c8-s3,samples with spread,0.0034,-0.0024,0.0089

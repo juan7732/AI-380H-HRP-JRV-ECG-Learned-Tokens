@@ -1,0 +1,4 @@
+run,best pass,validation,NORM,MI,STTC,CD,HYP,average,low,high
+twogaps-c8x10-s1-diagnostic,2,0.8594,0.8985,0.8171,0.8674,0.8576,0.7965,0.8474,0.8373,0.8572
+twogaps-c8x10-s2-diagnostic,2,0.8559,0.8978,0.8226,0.8755,0.8659,0.8,0.8524,0.8423,0.8627
+twogaps-c8x10-s3-diagnostic,2,0.8577,0.8979,0.8186,0.878,0.8615,0.7942,0.8501,0.84,0.8602
