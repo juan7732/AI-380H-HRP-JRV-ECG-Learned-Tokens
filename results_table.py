@@ -2,6 +2,7 @@
 
     uv run python results_table.py runs/batch3                    the three-seed batch on 1,024 levels
     uv run python results_table.py runs/batch2 --encoding 256     the batch of Nov 26, one run per model
+    uv run python results_table.py runs/two --all-marks           two-stage runs: also each stage against every kind of mark
 
 Reads what the training scripts and probe.py saved in that folder:
     <name>-best.npz      the cuts on the test fold (chunked models), measured with boundary_alignment.py
@@ -19,7 +20,7 @@ from pathlib import Path
 
 import pandas as pd
 
-from boundary_alignment import measure
+from boundary_alignment import ALL_MARKS, measure
 
 
 def from_log(path):
@@ -33,10 +34,24 @@ def from_log(path):
             "best step": int(best.group(1)), "validation bits": float(best.group(2)), "test bits": float(best.group(3))}
 
 
+def marks_table(folder, encoding):
+    """Each stage's cuts against every kind of mark, averaged over seeds. For two-stage runs."""
+    files = sorted(folder.glob("*-best.npz"))
+    for stage in [1, 2]:
+        rows = measure(files, encoding, ALL_MARKS, stage)
+        rows["model"] = rows.run.str.replace(r"-s\d+$", "", regex=True)
+        columns = ["samples per cut", "near", "near, even", "near, jumps", "reached", "reached, even", "reached, jumps"]
+        table = rows.groupby(["model", "mark"], sort=False)[columns].mean().round(1)
+        table.to_csv(folder / f"marks-stage{stage}.csv")
+        print(f"\nstage {stage} cuts against each kind of mark, averaged over seeds (percentages; tolerance 50 ms)")
+        print(table.to_string())
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("folder")
     parser.add_argument("--encoding", default="1024", help="the encoding the runs were trained on")
+    parser.add_argument("--all-marks", action="store_true", help="for two-stage runs: also print each stage's cuts against every kind of mark")
     args = parser.parse_args()
     folder = Path(args.folder)
 
@@ -62,6 +77,8 @@ def main():
     table = table.loc[sorted(table.index, key=lambda name: (not name.startswith("hnet"), not name.startswith("fixed"), chunk(name), name))]  # learned cuts, fixed cuts, plain
     table.to_csv(folder / "results-table.csv")
     print(table.T.to_string())
+    if args.all_marks:
+        marks_table(folder, args.encoding)
 
 
 if __name__ == "__main__":

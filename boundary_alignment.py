@@ -2,6 +2,7 @@
 
     uv run python boundary_alignment.py runs/batch3/*-best.npz
     uv run python boundary_alignment.py --encoding 256 runs/batch2/*-best.npz      the runs of Nov 26
+    uv run python boundary_alignment.py --stage 2 --all-marks runs/two/*-best.npz  the second stage of two-stage runs, against every kind of mark
 
 Each file comes from train_hnet.py: the cuts a model made on every test recording, from the checkpoint
 that was best on validation. For every run this prints and saves two numbers:
@@ -33,6 +34,8 @@ from ecg_data import load_encoded
 TOLERANCE = 5   # samples: 50 milliseconds either side. Agreed by the author on Nov 26, 2026.
 DRAWS = 20      # how many times the even and random cuts are redrawn; their numbers are averages
 MARKS = ["R peak", "QRS onset"]
+ALL_MARKS = ["p-wave onset", "p-wave peak", "p-wave offset", "QRS onset", "Q peak", "R peak", "S peak", "QRS offset",
+             "L point (for STEMI)", "t-wave onset", "t-wave peak", "t-wave offset"]  # the twelve kinds PTB-XL+ gives, in the order they occur in a beat
 
 
 def near_and_reached(cuts, marks):
@@ -72,18 +75,21 @@ def at_largest_jumps(counts, jump):
     return cuts
 
 
-def measure(paths, encoding="1024"):
-    """One row per run and kind of mark. encoding says which signal the largest-jumps rule looks at: the one the runs were trained on."""
+def measure(paths, encoding="1024", marks_wanted=MARKS, stage=1):
+    """One row per run and kind of mark. encoding says which signal the largest-jumps rule looks at: the one the runs were trained on.
+
+    stage 2 measures the second stage's cuts of a two-stage run. Its even, random and largest-jumps cuts are as many as that stage made.
+    """
     levels, all_ids, _, points = load_encoded(encoding)
     row_of = {int(ecg_id): row for row, ecg_id in enumerate(all_ids)}
     rng = np.random.default_rng(0)
     rows = []
     for path in sorted(paths):
         saved = np.load(path)
-        cuts, ids = saved["test_cuts"].copy(), saved["test_ecg_id"]
+        cuts, ids = saved["test_cuts" if stage == 1 else "test_cuts_stage2"].copy(), saved["test_ecg_id"]
         cuts[:, 0] = False  # every recording starts with a cut by definition; it says nothing about the signal
         counts = cuts.sum(axis=1)
-        for kind in MARKS:
+        for kind in marks_wanted:
             marks = [[p for p in points[int(ecg_id)].get(kind, []) if p < cuts.shape[1]] for ecg_id in ids]
             near, reached = near_and_reached(cuts, marks)
             row = {"run": Path(path).name.replace("-best.npz", ""), "best step": int(saved["step"]), "test bits": round(float(saved["test_bits"]), 3),
@@ -102,8 +108,11 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("files", nargs="+", help="the -best.npz files written by train_hnet.py")
     parser.add_argument("--encoding", default="1024", help="the encoding the runs were trained on: 1024, 256 or curved")
+    parser.add_argument("--stage", type=int, default=1, help="2: the second stage's cuts of two-stage runs")
+    parser.add_argument("--all-marks", action="store_true", help="every kind of mark PTB-XL+ gives, not only the R peak and the start of the QRS")
     args = parser.parse_intermixed_args()
-    table = measure(args.files, args.encoding)
+    table = measure(args.files, args.encoding, ALL_MARKS if args.all_marks else MARKS, args.stage)
     print(f"test fold, tolerance {TOLERANCE} samples ({TOLERANCE * 10} ms). All numbers except the first four columns are percentages.")
     print(table.to_string(index=False))
-    table.to_csv(Path(args.files[0]).parent / "boundary-alignment.csv", index=False)
+    name = "boundary-alignment" + ("-stage2" if args.stage == 2 else "") + ("-all-marks" if args.all_marks else "") + ".csv"
+    table.to_csv(Path(args.files[0]).parent / name, index=False)

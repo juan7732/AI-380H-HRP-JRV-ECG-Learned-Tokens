@@ -30,7 +30,7 @@ import torch.nn.functional as F
 from hnet.models.config_hnet import AttnConfig, HNetConfig, SSMConfig
 from hnet.models.mixer_seq import HNetForCausalLM
 from hnet.modules.dc import RoutingModuleOutput
-from hnet.utils.train import group_params, load_balancing_loss
+from hnet.utils.train import group_params
 
 from ecg_data import ENCODINGS, LEVELS, TEST_FOLD, TRAIN_FOLDS, VAL_FOLD, load_encoded
 
@@ -105,6 +105,18 @@ def build_model(cuts, chunk, levels=LEVELS, scale=1):
     return model
 
 
+def ratio_loss(router, target, real):
+    """The paper's ratio loss (section 2.2.3): smallest when the model cuts at one position in every `target`.
+
+    The same formula as load_balancing_loss in the released code, counted over real positions only. In a second
+    stage the rows are padded to a common length, and the released function counts the padding as positions with
+    no cut, which pushes the model to cut more often than its target. With no padding the two give the same number.
+    """
+    cut = router.boundary_mask[real].float().mean()             # share of positions where the model cut
+    wanted = router.boundary_prob[..., -1][real].float().mean()  # the average probability of a cut that it gave
+    return ((1 - cut) * (1 - wanted) + cut * wanted * (target - 1)) * target / (target - 1)
+
+
 def run_model(model, batch, chunk):
     """One pass. Returns the prediction loss in bits, the ratio loss, and where the model cut, one array per stage.
 
@@ -116,7 +128,12 @@ def run_model(model, batch, chunk):
         output = model(inputs, mask=everything_is_real)
     routers = output.bpred_output  # what each chunking step decided, the outer stage first
     prediction = F.cross_entropy(output.logits.float().reshape(-1, output.logits.shape[-1]), targets.reshape(-1)) / math.log(2)
-    ratio = sum(load_balancing_loss(router, N=target) for router, target in zip(routers, chunk))  # one ratio loss per stage, added
+    ratio, real = 0.0, everything_is_real
+    for router, target in zip(routers, chunk):  # one ratio loss per stage, added
+        ratio = ratio + ratio_loss(router, target, real)
+        # The next stage works on this stage's chunks. A recording with fewer chunks than the longest one is padded.
+        count = router.boundary_mask.sum(dim=1)
+        real = torch.arange(int(count.max()), device=batch.device)[None, :] < count[:, None]
     cuts = [routers[0].boundary_mask]
     if len(routers) == 2:
         # The second stage says yes or no for each first-stage chunk, not for each sample. To place its cuts on the

@@ -67,6 +67,27 @@ Plain models, vector per sample: 0.836 (small) and 0.839 (H-Net's size). Per cla
 - Copying the 44 MB data file to the rented machine stalled at 1 MB (the upload ran at about 150 KB a second). A compressed copy (12 MB) went through.
 - The design message was too technical for the author on first reading, and mixed up "average" and "weighted" in a way that made vector (b) sound weighted. It is not.
 
+**Steps 2, 3 and 4: what was launched during the night (written at 2:35 AM, before any of it had finished).** Results are added below as they arrive.
+
+- **The author widened the plan for the night.** The order of work stays the same, but he asked for step 4 (all twelve leads, a larger model) to train overnight on a second card, and allowed each card to bill for up to 12 hours. He started the H200 himself. The session's hand-off had covered steps 1 to 3 only.
+- **Step 2, on the H100, started 1:28 AM:** 30 runs on 1,024 levels, lead II. Learned and fixed cuts at 4, 8, 16, 32 and both plain models, seeds 1, 2, 3, the stopping rule of Nov 26, eight runs at a time (`run_batch.sh`).
+- **Step 3, on the H200, started 2:09 AM:** a two-stage H-Net on lead II, seeds 1, 2, 3, with learned cuts at both stages and with fixed cuts at both (`run_two.sh`). The author asked which option the session thought better and it went ahead with its recommendation: the one-stage model with a middle level added (one Mamba layer either side, 12.95 million parameters against 11.89), a cut about every 8 samples at the first stage and every 10 chunks at the second, so about 80 samples, roughly one beat.
+- **Step 4, large models, on the H200, started 2:18 AM:** all twelve leads, each lead of each recording its own 10-second sequence (209,016 training sequences, 26,196 for validation, 26,376 for testing), 1,024 levels. Five runs with every width doubled: learned and fixed cuts at 16 and 32 (46.2 and 45.7 million parameters) and a plain model (44.9 million). One seed. Measured on fold 9 every 1,000 steps; stops after 6 measurements without improvement, or at 150,000 steps, or after 11 hours (`run_leads.sh`).
+- **Step 4, small models:** the same five at the usual size, to start on the H100 when step 2 ends.
+- Twelve leads on 1,024 levels: 0.0011% of samples are clipped, in 57 recordings (0.26%).
+
+**First reading of step 2, eight runs finished: the new encoding changes nothing that matters.** Test bits per sample 1.942 to 1.980 for learned and fixed cuts at 16 and 32 (Nov 26, 256 levels: 1.956 to 1.964); plain model at H-Net's size 2.006 (2.001). Two seeds of the same model differ by about 0.012 bits, which is as large as any gap between learned and fixed cuts seen on Nov 26.
+
+**A fault found in the released ratio loss, for two stages.** In the first two-stage smoke run the first stage went to 6.8 samples per chunk (target 8) and the second stayed at 21 samples (target 80). Cause: in a second stage, recordings with fewer chunks are padded to a common length, and the released `load_balancing_loss` averages over the padding too. Padding counts as "no cut", so the loss reads the model as cutting too rarely and pushes it to cut more. `train_hnet.py` now has its own `ratio_loss`: the same formula over real positions only, identical when nothing is padded (one stage). With it, the second stage was at 76 samples by step 200 and 78 by step 600. Every two-stage run reported here uses the corrected loss. The released code may never meet this case: it has no training script, and its authors may train without padding.
+
+**Errors and dead ends of the night.**
+
+- **Fifteen runs at once ran out of memory on the H100.** Thirteen had fitted on the H200 on Nov 26; this card has 80 GB against 141, and with 1,024 levels each run holds more. Five runs died. The batch was stopped after 6 minutes (about $0.45) and restarted eight at a time, with a pass at the end that reruns anything unfinished. The scripts now measure 64 recordings per pass, not 256, which changes memory and not the numbers.
+- The H200 came back as a migrated pod and refused the SSH key, as on Nov 26. It sat idle for about 10 minutes (about $0.90) until the author added the key from its web terminal.
+- The first sizing runs on the H200 failed at import: sourcing the pod's environment file had reset `PATH` to the system Python.
+- The 144 MB twelve-lead file took 23 minutes to upload from the laptop, and the copy tool ended with an error about file ownership although the file was complete (checksums compared).
+- The session's estimate for the end of step 2 was 2:55 AM; the runs at chunk lengths 4 and 8 are slower than assumed and the real end is nearer 4 AM.
+
 ## 2026-11-26, night · Stage 1 results on the test fold: the cuts fall on the heartbeats, and that does not improve prediction
 
 **What ran.** Thirteen models side by side on one H200, each trained until its validation loss had not improved for 1,200 steps, keeping the checkpoint that was best on validation (`run_batch.sh`). The test fold was used once per model, from that checkpoint. One run per model.

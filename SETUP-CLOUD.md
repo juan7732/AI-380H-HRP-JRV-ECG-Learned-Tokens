@@ -25,8 +25,8 @@ Why these choices:
 
    ```sh
    ssh -p PORT root@ADDRESS 'mkdir -p /workspace/ecg/data/encoded'
-   scp -P PORT setup_cloud.sh ecg_data.py baseline.py hnet_forward.py root@ADDRESS:/workspace/ecg/
-   scp -P PORT data/encoded/lead2_100hz.npz data/encoded/fiducial_points.json root@ADDRESS:/workspace/ecg/data/encoded/
+   scp -P PORT setup_cloud.sh ecg_data.py baseline.py train_hnet.py probe.py hnet_forward.py run_batch.sh run_two.sh run_leads.sh root@ADDRESS:/workspace/ecg/
+   scp -P PORT data/encoded/*.npz data/encoded/fiducial_points.json root@ADDRESS:/workspace/ecg/data/encoded/
    ```
 
    The project repository is private, so files are copied over SSH and no GitHub credential is placed on the rented machine.
@@ -115,7 +115,21 @@ The plain baseline (`baseline.py`, unchanged) trains at 0.10 seconds per step on
 | Nov 26 | H-Net smoke run, four chunk targets to 12,000 steps, plain baseline to 12,000 (H100, $4.39 an hour) | 6:23 PM to 7:58 PM, 1 hour 35 minutes, about 35 of them idle | about $7.00 |
 | Nov 26 | Stage 1 batch: 13 runs side by side (H200, $5.29 an hour) | about 10:00 PM to 11:01 PM, 62 minutes | about $5.50 |
 
+| Nov 27 | Probe vectors, step 2 batch of 30 runs, then the small twelve-lead runs (H100, $4.39 an hour) | from 1:09 AM; still running when this was written | to be filled in |
+| Nov 27 | Two-stage runs, sizing, then the large twelve-lead runs (H200, $5.29 an hour) | from about 1:58 AM, idle until 2:08 AM while the SSH key was fixed; still running when this was written | to be filled in |
+
 Amounts are worked out from the times and are to be checked against the RunPod bill.
+
+## Fourth session, Nov 27: two machines on one volume, and running out of memory
+
+- **Two pods can use the same network volume at once**, if both are in the volume's data center (RunPod's storage documentation, read Nov 27). The H100 and the H200 both mounted `/workspace` and ran different lists of runs. Each run writes its own files; two pods should not write the same file.
+- **Fifteen runs at once ran out of memory on the H100 (80 GB).** Thirteen at once had worked on the H200 (141 GB) with 256 levels. With 1,024 levels the output is four times as wide, and the plain model at H-Net's size was holding 12.3 GB. Five runs died with `torch.OutOfMemoryError`. What changed: the scripts measure 64 recordings per pass, not 256 (`EVAL_BATCH`), and `run_batch.sh` keeps eight runs going at a time and reruns anything that did not finish. Memory per run after that: about 6 to 7 GB for the small H-Net, about 10 GB for the one with doubled widths.
+- **A second working folder, `/workspace/ecg2`,** holds the later version of the code with a link to the same `data` folder (`ln -s /workspace/ecg/data /workspace/ecg2/data`). The batch already running in `/workspace/ecg` starts each new run from the files on disk, so replacing those files in the middle would have changed the code between runs of the same batch.
+- **`source /etc/rp_environment` resets `PATH`.** After it, `python` is the system one, without the H-Net packages. Either call `/workspace/venv/bin/python` by its full path or source the environment file before activating the virtual environment.
+- **The first 200 steps of a run take about 6 minutes when eight runs start together,** on either card: each run compiles its GPU code, and the compiled code is kept on the container disk, which is new at every start.
+- **A migrated pod kept the old problem with the SSH key.** `hissing_pink_koala` came back as `hissing_pink_koala-migration` and refused the key. Fix used: the laptop's public key was copied onto the volume from the other pod, and one line in the new pod's web terminal added it: `mkdir -p ~/.ssh && cat /workspace/laptop_key.pub >> ~/.ssh/authorized_keys`.
+- **Uploads from the laptop ran at about 150 KB a second.** A 44 MB file stalled; `np.savez_compressed` made it 12 MB. The 144 MB twelve-lead file took 23 minutes with `rsync --partial --inplace`. `rsync -a` ends with an error about `chown` on the volume; the file is complete (the checksums matched).
+- **Machines that must not stop early:** a 30-minute self-stop timer set while the machine waited was removed by hand once training started. The batch scripts carry their own stop, 15 minutes after their done file.
 
 ## Third session, Nov 26 night: the batch, and the machine stopping itself
 
