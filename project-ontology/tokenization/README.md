@@ -34,6 +34,14 @@ Known weakness: the signal is near zero most of the time, so 90% of samples use 
 
 Later steps may widen this to more leads or to 500 samples per second. The code is `encode` and `decode` in `ecg_data.py`.
 
+**Changed Nov 27, 2026 (the author): 1,024 levels from here on.** The step stays at 1/64 mV and the sampling rate at 100 per second. The number of levels goes from 256 to 1,024, so the range becomes 8 mV either side.
+
+- Why: the 256-level range was measured on lead II. On the chest leads the waves are about twice as tall, and over all twelve leads 41% of recordings would have something clipped. With 1,024 levels it is 0.3%.
+- Why not coarser steps: that rounds every sample harder to rescue the tall ones. Adding levels fixes the range and leaves the resolution alone.
+- What it costs: a level no longer fits in one byte; the models gain about 0.4 million parameters; "blind guessing" becomes 10 bits per sample, not 8. For lead II the levels in use are the same as before.
+- A curved scale was tried on Nov 26 (mu-law with 255, range 4 mV) and set aside: the cuts fell on beats about half as often. Its steps near zero are finer than the recording's own, so noise looks like content. One curve was tried, so this says little about gentler curves.
+- All results dated Nov 26 use the 256-level scale. The code change for 1,024 levels is not yet made.
+
 ## Related
 
 - Applied to: [ECG](../ecg/README.md)

@@ -68,6 +68,13 @@ Plain, small: 1.997. Plain, H-Net's size: 2.001. On the curved encoding: H-Net 3
 
 **What this adds up to, so far.** Of the four outcomes written down before any code: the cuts fall on heartbeats, and that does not improve prediction of the signal over cutting evenly. The cuts are no better placed than a rule that cuts at the largest jumps. Whether the learned pieces help recognise conditions, which is the project's second question, is the diagnosis probe, not yet run. Nothing so far speaks to it.
 
+**Decisions by the author after reading these results (Nov 27, about 12:30 AM).**
+
+- **Encoding from here on: 1,024 levels of 1/64 mV, still 100 samples per second.** The step stays where it is, at about the noise level; the range grows to 8 mV either side, which clips something in 0.3% of recordings over all twelve leads (the 256-level scale: 41%). Everything above this line was trained on 256 levels. The limit of 256 was never real: the session took it from the analogy with bytes of text and did not question it, and the author did. Considered and set aside: coarser steps (rounds every sample harder), a curve with more levels (with 1,024 levels at a noise-level step a curve has nothing left to fix), and no levels at all (below about 10 microvolts the values are noise, and real-valued output would mean changing the H-Net code at both ends).
+- **Order of work,** each step changing one thing: (1) the diagnosis probe on the models already trained; (2) re-encode and repeat stage 1 with three seeds, with the largest-jumps control in the table; (3) a two-stage H-Net on lead II; (4) all twelve leads pooled as separate sequences at 100 samples per second, with the small model and one about four times larger; (5) 500 samples per second last, one run of the best configuration.
+- The author's first instinct was to go straight to 1,024 levels, 500 samples per second, all leads and a larger model. He chose the staged order after seeing the cost: about 60 times the samples but far less than 60 times the information (the same beats drawn more finely, eight independent leads, the same 15,000 patients), half a day per attempt, and no way to tell which change caused what.
+- Bits per sample is the training signal and a side measure. The project's second question is diagnosis, and the probe comes first.
+
 **Limits.** One run per model, so no measure of run-to-run variation. One lead. The beat marks come from a program. The plain models may have been stopped early by the stopping rule (the small one stopped at step 7,200 with 2.013 on validation; the night before, run longer, it reached 2.001).
 
 **Errors and dead ends.**
