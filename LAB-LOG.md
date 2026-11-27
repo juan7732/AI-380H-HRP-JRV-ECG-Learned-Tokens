@@ -31,7 +31,25 @@ Dated record of what was tried, what failed and what changed. Newest first.
 - The fewer cuts the model is allowed, the more of them go to the beats. At a target of 4 or 8 it has cuts to spare and spends them elsewhere too.
 - The alignment is there almost from the start of training. On the 64 validation recordings saved at every evaluation, the target-32 model is at 59% near and 93% reached by step 200, and stays between 60% and 71% near for the rest of training.
 - **Which part of the beat.** Against the start of the QRS the target-32 model scores 17.8% near and 32.0% reached, no better than even cuts. So the cuts sit at the spike or just after it, not before it. The model reads left to right and cannot know a beat is coming until it has begun.
-- **The encoding matters.** On the curved scale the cuts still lean towards the beats but far less (32.8% near and 68.7% reached at target 32). That scale has very fine steps near zero, so small wiggles of the baseline look like changes of content.
+- **The encoding matters.** On the curved scale the cuts still lean towards the beats but far less (32.8% near and 68.7% reached at target 32).
+  - A likely reason, not tested: this particular curve is too steep. Its steps near zero are 0.7 microvolts, finer than the recording was stored at, so ordinary noise moves the signal across many levels. Measured: neighbouring samples differ by 8.8 levels on average on the curved scale against 2.3 on the straight one (90th percentile 21 against 4). To the model the quiet baseline looks busy.
+  - What the run does not show: that curved scales in general are worse. Only one curve was tried (mu-law with 255, the audio default). A gentler curve with steps of about 8 microvolts near zero was not tried.
+  - Candidates for a scale that also fits the chest leads, none tested: the straight scale with the same 1/64 mV step and 512 levels (range 4 mV either side; clips in 3.6% of recordings over all twelve leads, 1.4% for the worst single lead), or with 1,024 levels (0.3%); or a gentle curve in 256 levels (8 microvolts near zero, 26 at 1 mV, 78 near 4 mV).
+
+**A control added after the first reading, and it changes what Result 1 means.** The master session asked whether the model finds beats or just jumps. Checked the same night with a rule that looks at the signal but has learned nothing: in each recording, cut at the largest sample-to-sample changes, as many as the model made there.
+
+| Budget | H-Net: near / reached | Largest jumps: near / reached |
+|---|---|---|
+| Target 32 | 72.3% / 98.2% | 93.1% / 98.3% |
+| Target 16 | 55.5% / 99.3% | 84.1% / 99.8% |
+| Target 8 | 27.2% / 96.3% | 60.1% / 100.0% |
+| Target 4 | 25.3% / 100.0% | 37.2% / 100.0% |
+
+- **The one-line rule does as well as H-Net at reaching the beats and better at spending its cuts on them.** At 100 samples per second the R spike is simply the largest jump in the signal, so anything that reacts to large changes finds it.
+- So the earlier comparison, 72% against 14%, was against cuts that ignore the signal. It shows that H-Net's cuts are not arbitrary. It does not show that H-Net found something a trivial rule could not.
+- H-Net is not literally that rule: only 22% of its target-32 cuts fall exactly on one of the largest jumps, and the typical jump at one of its cuts is 6 levels. It cuts near the spike, often a few samples away.
+- What still stands: nothing told the model where to cut, and it chose the beats. What does not stand: any suggestion that this is hard to do, or that it is better than the obvious rule at it. The control is now part of `boundary_alignment.py`.
+- This was a gap in the measure as the session proposed it and the author approved it: it had only blind comparisons. It was found by a second session reviewing the first.
 
 **Result 2: prediction, bits per sample on the test fold.**
 
@@ -48,7 +66,7 @@ Plain, small: 1.997. Plain, H-Net's size: 2.001. On the curved encoding: H-Net 3
 - **Learned cuts do not predict better than fixed cuts.** At 4 and 8 the fixed cuts are slightly ahead; at 16 and 32 the two are level. With one run per model, differences of a few thousandths of a bit mean nothing.
 - Losses on the curved encoding are a different scale and compare only with each other. The same pattern holds there: H-Net ahead of plain.
 
-**What this adds up to, so far.** Of the four outcomes written down before any code: the cuts fall on heartbeats, and that does not improve prediction of the signal over cutting evenly. Whether it helps recognise conditions is the diagnosis probe, not yet run.
+**What this adds up to, so far.** Of the four outcomes written down before any code: the cuts fall on heartbeats, and that does not improve prediction of the signal over cutting evenly. The cuts are no better placed than a rule that cuts at the largest jumps. Whether the learned pieces help recognise conditions, which is the project's second question, is the diagnosis probe, not yet run. Nothing so far speaks to it.
 
 **Limits.** One run per model, so no measure of run-to-run variation. One lead. The beat marks come from a program. The plain models may have been stopped early by the stopping rule (the small one stopped at step 7,200 with 2.013 on validation; the night before, run longer, it reached 2.001).
 

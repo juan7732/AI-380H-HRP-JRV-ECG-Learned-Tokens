@@ -13,6 +13,10 @@ and the same two numbers for cuts placed without looking at the signal, as many 
   even       equally spaced, starting at a random offset
   random     anywhere, with equal chance
 
+and for one rule that does look at the signal but has learned nothing:
+
+  jumps      at the largest sample-to-sample changes in that recording
+
 The beat mark is the R peak, and separately the start of the QRS complex. Both come from PTB-XL+ (lead II).
 Writes runs/boundary-alignment.csv.
 """
@@ -58,8 +62,18 @@ def placed_blindly(counts, length, how, rng):
     return cuts
 
 
+def at_largest_jumps(counts, jump):
+    """For each recording, cuts at its `count` largest sample-to-sample changes. A one-line rule, no learning."""
+    cuts = np.zeros(jump.shape, dtype=bool)
+    order = np.argsort(-jump, axis=1)
+    for row, count in enumerate(counts):
+        cuts[row, order[row, :count]] = True
+    return cuts
+
+
 def main():
-    _, _, _, points = load_encoded()
+    levels, all_ids, _, points = load_encoded()
+    row_of = {int(ecg_id): row for row, ecg_id in enumerate(all_ids)}
     rng = np.random.default_rng(0)
     rows = []
     for path in sorted(sys.argv[1:]):
@@ -75,8 +89,11 @@ def main():
             for how in ["even", "random"]:
                 draws = [near_and_reached(placed_blindly(counts, cuts.shape[1], how, rng), marks) for _ in range(DRAWS)]
                 row[f"near, {how}"], row[f"reached, {how}"] = np.round(np.mean(draws, axis=0), 1)
+            signal = levels[[row_of[int(ecg_id)] for ecg_id in ids], : cuts.shape[1]].astype(int)
+            jump = np.abs(np.diff(signal, axis=1, prepend=signal[:, :1]))  # how far each sample is from the one before
+            row["near, jumps"], row["reached, jumps"] = np.round(near_and_reached(at_largest_jumps(counts, jump), marks), 1)
             rows.append(row)
-    table = pd.DataFrame(rows)[["run", "best step", "test bits", "samples per cut", "mark", "near", "near, even", "near, random", "reached", "reached, even", "reached, random"]]
+    table = pd.DataFrame(rows)[["run", "best step", "test bits", "samples per cut", "mark", "near", "near, even", "near, random", "near, jumps", "reached", "reached, even", "reached, random", "reached, jumps"]]
     print(f"test fold, {len(ids)} recordings, tolerance {TOLERANCE} samples ({TOLERANCE * 10} ms). All numbers except the first four columns are percentages.")
     print(table.to_string(index=False))
     table.to_csv("runs/boundary-alignment.csv", index=False)
