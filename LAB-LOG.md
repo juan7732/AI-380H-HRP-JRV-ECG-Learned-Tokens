@@ -2,6 +2,64 @@
 
 Dated record of what was tried, what failed and what changed. Newest first.
 
+## 2026-11-27, evening · The author's audit, its controls, and the afternoon's results
+
+Written at 10:50 PM from the result files. Numbers are on the test fold unless said. The afternoon entry below describes how each experiment was set up.
+
+**The author's audit of the method (about 5 PM), and what each finding led to.**
+
+| Finding | Checked | Outcome |
+|---|---|---|
+| Fine-tuning dropped the ratio loss and never re-measured the cuts | `finetune.py` now prints the chunk length before and after; `--ratio` keeps the loss; `--freeze-cuts` freezes the layers that decide the cuts. Lead II two-stage model, three seeds each | The cuts do move without the loss: first stage from 7.1 to 8.0 samples up to 9.3 to 12.0, second stage from 77 to 79 to between 65 and 80. The score does not: 0.848 as before, 0.848 with the ratio loss, 0.846 with frozen cuts |
+| The "from scratch" row was not a chunk-16 model | Fresh weights with the ratio loss kept, target 16, three seeds | A fresh model starts at one cut every 3.3 to 3.8 samples. With the loss it settles at 21 to 25 and scores 0.793 (spread 0.003). The earlier row, 0.799, was a model cutting far more often than 16. The fixed-cut row was 0.783 |
+| The probe's regularisation grid sits at its floor on twelve leads | The twelve-lead probes refitted with C = 0.001 and 0.0001 (`agent/scratch/ecg-probe/wider_c.py`) | Confirmed. Every large model does better at 0.001 on validation: 0.907 to 0.914 becomes 0.912 to 0.919. Small models barely move (0.908 to 0.915 becomes 0.909 to 0.913). **Correction:** the lines below that say the large models gained nothing on the frozen probe are partly an artefact of the grid; large is ahead of small by about 0.004 once it is widened. The tables in `results/` still use the old grid and are to be redone |
+| The ratio weight is not the paper's | Read in the code | True and not redone: the prediction loss is scaled to bits before the ratio loss is added, so 0.03 acts as about 0.021. To be stated in the report |
+| Plain against H-Net mixes chunking with different layers and learning rates | The same network with a cut at every sample (`--cuts fixed --chunk 1`), lead II, three seeds | 1.891, 1.898, 1.896 bits. The chunked models are at 1.94 to 1.96 and the plain Transformer at 2.00. **So on lead II the gain over the plain model comes from the layers, not from chunking, and chunking costs about 0.055 bits.** This overturns the reading in the Nov 26 entries that chunking helped prediction |
+| The more-data runs shared their card | Not rerun | They stopped at steps 70,000 to 80,000 on the time limit. Stated as a limit |
+
+**The beat-detector tokenizer (the author's question at 4:45 PM).** `train_hnet.py --cuts marks`: both stages cut where the PTB-XL+ R peak marks say (first stage every 8 samples counted from each mark, second stage one chunk per beat), nothing learned about where to cut. Lead II, three seeds: 1.952, 1.944, 1.961 bits. Learned cuts and even cuts are in the same place (1.94 to 1.96). Its probe is being scored.
+
+**Does an untrained H-Net already cut at beats?** (`untrained_cuts.py`, exploratory.) An untrained model given as many cuts as a trained one, at its highest probabilities: 19% to 26% of cuts within 50 ms of an R peak and 34% to 54% of R peaks reached. Evenly spaced cuts score 14% and 35% to 57%; the trained model at target 32, seed 3, scores 56% and 83%. So the alignment is learned in training and is not there at the start. The largest-jumps rule is still ahead of the trained model (91% and 94% for that run).
+
+**Twelve leads, fine-tuned on the labels (the author's aim: how accurate can a learned-cut model be).** `runs/leads-finetune/`, 18 models.
+
+| Model | Frozen probe | Fine-tuned |
+|---|---|---|
+| Small plain | 0.915 | 0.932 |
+| Small one-stage, learned, target 16 | 0.910 | 0.930 |
+| Large two-stage, learned | 0.907 | 0.930 |
+| Large two-stage, fixed | 0.910 | 0.929 |
+| Small two-stage, learned, seeds 1 to 3 | | 0.927, 0.928, 0.929 |
+| Small two-stage, fixed, seeds 1 to 3 | | 0.928, 0.930, 0.929 |
+| Small one-stage at 32, learned; fixed | 0.911; 0.908 | 0.928; 0.926 |
+| Large one-stage, learned, target 16 | 0.911 | 0.927 |
+| With more data: small learned; small fixed; large learned; large fixed | | 0.928; 0.927; 0.930; 0.929 |
+| Small one-stage at 32, learned, from fresh weights | | 0.898 |
+
+Intervals are about 0.007 either side. Reading: every trained model lands between 0.926 and 0.932; learned and fixed cuts are level with three seeds each (0.928 against 0.929); the extra recordings change nothing; size changes nothing; training on the signal first is worth 0.03 over fresh weights. The published benchmark figure on file is 0.930. Each model peaks after 2 to 4 passes over the labels and then gets worse, which points at the number of labelled recordings as the limit. The frozen column uses the old regularisation grid.
+
+**More data, prediction.** Large: fixed 1.717, learned 1.723 (PTB-XL alone: 1.716, 1.724). Small: 1.741 and 1.742 (PTB-XL alone, three seeds of the fixed model: 1.742, 1.742, 1.745). No gain and no loss, from runs that were cut short.
+
+**The seed study, complete (52 runs).** Landmark of the second-stage cuts over 49 combinations of starting weights and batch order: QRS 30, T wave 12, P wave 7. No set of starting weights and only one batch order gives the same landmark every time. The four exact repeats of one cell gave QRS, T wave, QRS, T wave. **So neither seed decides the landmark; runs that are identical on paper diverge.** The session had told the author that afternoon that the starting weights "lean" a run; with identical runs splitting two and two that is not supported. Prediction is the same whichever landmark is chosen (1.94 to 1.96 bits). `figures/seed-study.png`.
+
+**Low-label curve (lead II, three model seeds, the same recordings for every model).**
+
+| Share of labels | Learned two-stage | Fixed two-stage | Plain |
+|---|---|---|---|
+| 1% (171 recordings) | 0.726 | 0.738 (spread 0.036) | 0.743 |
+| 5% | 0.793 | 0.799 | 0.800 |
+| 10% | 0.815 | 0.820 | 0.812 |
+| 25% | 0.826 | 0.835 | 0.824 |
+| 100% | 0.848 | 0.851 (from last night) | 0.844 (from last night) |
+
+Learned cuts give no advantage when labels are scarce.
+
+**The author's own watch recordings (inference on a device never seen).** `apple_watch.py`; all data in `data/apple-watch/`, git-ignored, never trained on, removed from the rented volume. 159 recordings of lead I, 477 windows. The small twelve-lead two-stage model places one beat-level cut just before each QRS. It makes about 15 such cuts per 10 seconds on recordings the watch labelled sinus rhythm and 20 on those labelled high heart rate; the fixed-cut model makes 13 on everything. Bits per sample: 1.72 on sinus rhythm (PTB-XL's test fold: 1.74), 2.04 on high heart rate, 2.48 on recordings the watch marked poor. Not a diagnosis of anything.
+
+**Exploratory, started 10:36 PM on a B200 (results to follow, one attempt each):** lead II at 500 samples per second; time-aware positions for the innermost layers (`--timed`, three seeds); all twelve leads entering together (`--encoding 12together`); attention pooling over the beat-sized vectors (`beat_attention.py`); and the fine-tuning router check on the large twelve-lead model. `run_explore.sh`.
+
+**Errors and dead ends this evening.** Twice the session ended its own connection with a process pattern that matched the command carrying it; one queue had to be restarted. The audit runs were first started beside the seed study and 18 of 22 died for lack of memory. The first fine-tuning queue left the H200 idle for half an hour waiting on one model. `beat_attention.py` first failed on the pod for want of scikit-learn. The lead II low-label curve was run where the author's list said twelve leads.
+
 ## 2026-11-27, afternoon · A seed study and more data, started at the author's direction
 
 **What the author made of the night's results, on reading them (about noon).**

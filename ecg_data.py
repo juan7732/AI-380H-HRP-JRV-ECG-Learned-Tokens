@@ -34,6 +34,8 @@ ENCODINGS = {
     "256": (256, "lead2_100hz.npz"),            # the Nov 26 results: same step, -2 mV to +1.984 mV
     "curved": (256, "lead2_100hz_curved.npz"),  # the curved scale tried on Nov 26
     "12leads": (1024, "leads12_100hz_1024.npz"),  # all twelve leads on the main scale, each lead its own sequence
+    "12together": (1024, "leads12_100hz_1024.npz"),  # exploratory: the twelve leads side by side at every time step, one sequence per recording
+    "500hz": (1024, "lead2_500hz_1024.npz"),    # exploratory (Nov 27, night): lead II at 500 samples per second, 5,000 samples a recording
     "12leads+more": (1024, "leads12_100hz_1024.npz"),  # the same, with the recordings of more_data.py added to the training folds
 }
 
@@ -93,10 +95,10 @@ def load_all_leads(table):
     return signals
 
 
-def fiducial_points(ecg_id, lead=LEAD):
+def fiducial_points(ecg_id, lead=LEAD, rate=RATE):
     """The marks PTB-XL+ gives for one recording on one lead (lead II unless told otherwise), found by the ECGdeli software.
 
-    Returns {kind: [positions]} with positions in samples at 100 per second, for example
+    Returns {kind: [positions]} with positions in samples at `rate` per second (100 unless told otherwise), for example
     {"R peak": [23, 116, ...], "QRS onset": [17, 110, ...], ...}. Empty if PTB-XL+ has no file.
     """
     path = FIDUCIALS / f"{ecg_id // 1000 * 1000:05d}" / f"{ecg_id:05d}_points_lead_{lead}"
@@ -105,8 +107,24 @@ def fiducial_points(ecg_id, lead=LEAD):
     marks = wfdb.rdann(str(path), "atr")  # positions are at 500 samples per second
     points = {}
     for sample, kind in zip(marks.sample, marks.aux_note):
-        points.setdefault(kind, []).append(min(round(int(sample) / 5), 10 * RATE - 1))
+        points.setdefault(kind, []).append(min(round(int(sample) * rate / 500), 10 * rate - 1))
     return points
+
+
+def build_500():
+    """Exploratory: lead II at 500 samples per second, from PTB-XL's high-rate files, on the same 1,024 levels. About five minutes."""
+    table = pd.read_csv(PTBXL / "ptbxl_database.csv")
+    lead = wfdb.rdheader(str(PTBXL / table.filename_hr.iloc[0])).sig_name.index(LEAD)
+    signals = np.empty((len(table), 5000), dtype=np.float32)
+    for row, name in enumerate(table.filename_hr):
+        signals[row] = wfdb.rdsamp(str(PTBXL / name), channels=[lead])[0][:, 0]
+    np.savez_compressed(OUT / ENCODINGS["500hz"][1], levels=encode(signals), ecg_id=table.ecg_id.to_numpy(), fold=table.strat_fold.to_numpy())
+    points = {int(ecg_id): fiducial_points(int(ecg_id), rate=500) for ecg_id in table.ecg_id}
+    (OUT / "fiducial_points_500hz.json").write_text(json.dumps(points))
+    clipped = (signals < decode(0)) | (signals > decode(LEVELS - 1))
+    jumps = np.abs(np.diff(encode(signals).astype(int), axis=1))
+    print(f"{len(table)} recordings of {signals.shape[1]} samples; {clipped.mean():.4%} of samples clipped; "
+          f"the average change from one sample to the next is {jumps.mean():.2f} levels (compare the 100 per second file)")
 
 
 def build():
@@ -151,8 +169,12 @@ def load_encoded(encoding="1024"):
     encoding is one of the names in ENCODINGS: "1024" (the main one), "256" (the Nov 26 results) or "curved".
     """
     saved = np.load(OUT / ENCODINGS[encoding][1])
-    points = {int(ecg_id): p for ecg_id, p in json.loads((OUT / "fiducial_points.json").read_text()).items()}
+    marks_file = "fiducial_points_500hz.json" if encoding == "500hz" else "fiducial_points.json"
+    points = {int(ecg_id): p for ecg_id, p in json.loads((OUT / marks_file).read_text()).items()}
     levels, ecg_id, fold = saved["levels"], saved["ecg_id"], saved["fold"]
+    if encoding == "12together":
+        # Saved as (recordings, 12, 1000); the model wants (recordings, 1000, 12). The marks are lead II's.
+        return levels.transpose(0, 2, 1), ecg_id, fold, points
     if levels.ndim == 3:
         # Twelve leads, saved as (recordings, 12, 1000). Each lead becomes a sequence of its own: row 12 * r + k is
         # lead k of recording r, and the recording's id and fold are repeated for its twelve rows.
@@ -233,6 +255,9 @@ def draw_beat_positions(table, signals):
 
 
 if __name__ == "__main__":
+    if "--500hz" in sys.argv:
+        build_500()
+        sys.exit()
     table, signals = build()
     if "--figures" in sys.argv:
         Path("figures").mkdir(exist_ok=True)

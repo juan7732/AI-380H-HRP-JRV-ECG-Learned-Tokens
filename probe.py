@@ -91,7 +91,7 @@ def vectors(args):
             from train_hnet import build_model, flag_beats, give_cuts  # needs the H-Net code, which only the rented machine has
             if settings.get("cuts") == "marks":
                 levels = flag_beats(levels, ecg_id, points)
-            model = build_model(settings["cuts"], settings["chunk"], how_many, settings.get("scale", 1), settings.get("gaps", False))
+            model = build_model(settings["cuts"], settings["chunk"], how_many, settings.get("scale", 1), settings.get("gaps", False), timed=settings.get("timed", False))
         else:
             from baseline import PlainModel
             model = PlainModel(settings["width"], settings["layers"], how_many).to(device)

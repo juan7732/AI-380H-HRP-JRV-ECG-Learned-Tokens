@@ -74,7 +74,7 @@ def train(args):
         targets = settings.get("chunk") if isinstance(settings.get("chunk"), list) else [settings.get("chunk")]  # one target chunk length per stage
         if chunked:
             from train_hnet import RATIO_WEIGHT, build_model, ratio_loss
-            model = build_model(settings["cuts"], settings["chunk"], how_many, settings.get("scale", 1), settings.get("gaps", False))
+            model = build_model(settings["cuts"], settings["chunk"], how_many, settings.get("scale", 1), settings.get("gaps", False), timed=settings.get("timed", False))
             output_layer = model.lm_head
         else:
             from baseline import PlainModel

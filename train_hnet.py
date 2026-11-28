@@ -33,6 +33,7 @@ import torch.nn.functional as F
 from hnet.models.config_hnet import AttnConfig, HNetConfig, SSMConfig
 from hnet.models.mixer_seq import HNetForCausalLM
 from hnet.modules.dc import RoutingModuleOutput
+from hnet.modules.rotary import apply_rotary_emb_torch
 from hnet.modules.utils import apply_optimization_params
 from hnet.utils.train import group_params
 
@@ -128,6 +129,51 @@ def give_cuts(model, batch, every):
     return batch
 
 
+MAX_POSITION = 5000  # the longest recording in samples, for the table of rotations below
+
+
+class TimedPositions(torch.nn.Module):
+    """Exploratory (Nov 27, night; --timed): the innermost layers count position in samples, not in chunks.
+
+    A Transformer layer tells positions apart by rotating its vectors by an angle that grows with the position (rotary
+    positions). In H-Net the innermost layers see chunks, numbered 0, 1, 2, ..., so two beats one second apart and two
+    beats half a second apart look the same distance apart. Here the angle comes from the sample at which each chunk
+    starts, so the distance between two chunks is the time between them. It wraps the released position module and
+    uses its table of angles; GapSignal's bookkeeping supplies where each chunk starts. Not validated beyond "it runs".
+    """
+
+    def __init__(self, rotary):
+        super().__init__()
+        self.rotary, self.positions = rotary, None
+
+    def forward(self, qkv, **named):
+        # qkv: (recordings, chunks, 3, heads, width per head): the queries, keys and values of one attention layer.
+        assert qkv.dim() == 5 and self.positions is not None, "timed positions need the padded layout and the chunk starts"
+        self.rotary._update_cos_sin_cache(MAX_POSITION, device=qkv.device, dtype=qkv.dtype)
+        when = self.positions[:, : qkv.shape[1]]  # the sample at which each chunk starts
+        cos, sin = self.rotary._cos_cached[when].to(qkv.dtype), self.rotary._sin_cached[when].to(qkv.dtype)
+        queries = apply_rotary_emb_torch(qkv[:, :, 0], cos, sin, self.rotary.interleaved)
+        keys = apply_rotary_emb_torch(qkv[:, :, 1], cos, sin, self.rotary.interleaved)
+        return torch.stack([queries, keys, qkv[:, :, 2]], dim=2)
+
+
+class LeadsTogether(torch.nn.Module):
+    """Exploratory (Nov 27, night): all twelve leads enter the model together, one time step at a time (--encoding 12together).
+
+    Each lead has its own table of one vector per level. At every time step the twelve leads' vectors are added, so the
+    model sees one sequence of 999 steps for the whole recording and makes one set of cuts for all the leads.
+    """
+
+    def __init__(self, leads, levels, width):
+        super().__init__()
+        self.table = torch.nn.Embedding(leads * levels, width)
+        self.register_buffer("first_row", torch.arange(leads) * levels, persistent=False)  # where each lead's rows start in the table
+        self.scale = leads**-0.5  # twelve vectors added are about 3.5 times larger than one; bring the sum back to the size of one
+
+    def forward(self, samples):  # (recordings, time steps, leads), each a level
+        return self.table(samples + self.first_row).sum(dim=2) * self.scale
+
+
 class GapSignal(torch.nn.Module):
     """Tells the layers that run on chunks how much time passed between cuts (added Nov 27, 2026; not part of H-Net).
 
@@ -140,11 +186,14 @@ class GapSignal(torch.nn.Module):
     of a chunk is known at the moment that chunk starts.
     """
 
-    def __init__(self, stage, width, before=None):
+    def __init__(self, stage, width, before=None, add=True):
         super().__init__()
         self.before = before  # the GapSignal of the stage outside this one, or None for the first stage
-        self.vectors = torch.nn.Embedding(MAX_GAP + 1, width, device=DEVICE)
-        torch.nn.init.zeros_(self.vectors.weight)
+        self.add = add        # False with --timed alone: only keep track of where each chunk starts, add nothing
+        self.timed = []       # with --timed: the inner layers' position modules, which are told where each chunk starts
+        if add:
+            self.vectors = torch.nn.Embedding(MAX_GAP + 1, width, device=DEVICE)
+            torch.nn.init.zeros_(self.vectors.weight)
         stage.routing_module.register_forward_hook(self.remember_cuts)
         stage.main_network.register_forward_pre_hook(self.add_to_chunks, with_kwargs=True)
 
@@ -160,11 +209,15 @@ class GapSignal(torch.nn.Module):
         # The same reordering H-Net's chunking uses: the positions where a chunk starts come first, in order.
         order = torch.argsort(torch.arange(positions, device=cuts.device)[None, :] + (~cuts).long() * positions, dim=1)[:, : chunks.shape[1]]
         self.chunk_starts = starts_at.gather(1, order)  # the sample at which each chunk starts
+        for positions_module in self.timed:
+            positions_module.positions = self.chunk_starts
+        if not self.add:
+            return None  # the chunks go on unchanged
         gap = torch.diff(self.chunk_starts, dim=1, prepend=self.chunk_starts[:, :1]).clamp(0, MAX_GAP)  # samples since the previous cut; 0 for the first chunk
         return (chunks + self.vectors(gap).to(chunks.dtype),) + inputs[1:], named_inputs
 
 
-def build_model(cuts, chunk, levels=LEVELS, scale=1, gaps=False):
+def build_model(cuts, chunk, levels=LEVELS, scale=1, gaps=False, leads=1, timed=False):
     """A small H-Net. chunk is a list: one target chunk length gives one stage of chunking, two give two stages.
     scale multiplies every width: 2 gives a model with about four times the parameters.
 
@@ -192,6 +245,10 @@ def build_model(cuts, chunk, levels=LEVELS, scale=1, gaps=False):
     )
     model = HNetForCausalLM(config, device=DEVICE, dtype=torch.float32)
     model.init_weights()
+    if leads > 1:  # exploratory: the leads enter together (LeadsTogether) and the output layer gives every lead its own set of scores
+        model.embeddings = LeadsTogether(leads, levels, widths[0]).to(DEVICE)
+        model.lm_head = torch.nn.Linear(widths[0], leads * levels, bias=False).to(DEVICE)
+        torch.nn.init.normal_(model.lm_head.weight, std=0.02)
     if cuts == "fixed":
         stage = model.backbone
         for every in chunk:  # the outer stage first, then the one inside it
@@ -201,13 +258,19 @@ def build_model(cuts, chunk, levels=LEVELS, scale=1, gaps=False):
         model.backbone.routing_module, model.backbone.main_network.routing_module = GivenCuts(), GivenCuts()
     multipliers = LR_MULTIPLIERS[len(chunk)]
     model.apply_lr_multiplier(multipliers)
-    if gaps:
+    if gaps or timed:
         signals, stage = [], model.backbone
         for number in range(len(chunk)):  # one per stage of chunking, the outer one first
-            signals.append(GapSignal(stage, widths[number], signals[-1] if signals else None))
-            apply_optimization_params(signals[-1].vectors.weight, lr_multiplier=multipliers[number + 1])  # learns at the rate of the layers it feeds
+            signals.append(GapSignal(stage, widths[number], signals[-1] if signals else None, add=gaps))
+            if gaps:
+                apply_optimization_params(signals[-1].vectors.weight, lr_multiplier=multipliers[number + 1])  # learns at the rate of the layers it feeds
             stage = stage.main_network
         model.gap_signals = torch.nn.ModuleList(signals)
+        if timed:  # stage is now the innermost network: every attention layer in it gets timed positions
+            for layer in [layer for layer in stage.modules() if isinstance(getattr(layer, "rotary_emb", None), torch.nn.Module)]:
+                layer.rotary_emb = TimedPositions(layer.rotary_emb)
+                signals[-1].timed.append(layer.rotary_emb)
+            assert signals[-1].timed, "no position modules found in the innermost network"
     return model
 
 
@@ -232,11 +295,12 @@ def run_model(model, batch, chunk):
     """
     batch = give_cuts(model, batch, chunk[0])  # does something only with --cuts marks
     inputs, targets = batch[:, :-1], batch[:, 1:]
-    everything_is_real = torch.ones_like(inputs, dtype=torch.bool)  # no padding: every recording has the same length
+    everything_is_real = torch.ones(inputs.shape[:2], dtype=torch.bool, device=inputs.device)  # no padding: every recording has the same length
     with torch.autocast("cuda", dtype=torch.bfloat16):
         output = model(inputs, mask=everything_is_real)
     routers = output.bpred_output  # what each chunking step decided, the outer stage first
-    prediction = F.cross_entropy(output.logits.float().reshape(-1, output.logits.shape[-1]), targets.reshape(-1)) / math.log(2)
+    levels = output.logits.shape[-1] // (inputs.shape[2] if inputs.dim() == 3 else 1)  # with the leads together, the scores of all leads sit side by side
+    prediction = F.cross_entropy(output.logits.float().reshape(-1, levels), targets.reshape(-1)) / math.log(2)
     ratio, real = 0.0, everything_is_real
     for router, target in zip(routers, chunk):  # one ratio loss per stage, added
         ratio = ratio + ratio_loss(router, target, real)
@@ -277,6 +341,7 @@ def main():
     parser.add_argument("--seed", type=int, default=0, help="sets the starting weights and the order of the batches")
     parser.add_argument("--order-seed", type=int, default=None, help="sets the order of the batches only (default: the same as --seed). With --seed this separates the two")
     parser.add_argument("--scale", type=int, default=1, help="multiplies every width of the model. 2: about four times the parameters")
+    parser.add_argument("--timed", action="store_true", help="exploratory: the innermost layers count position in samples, not in chunks (TimedPositions)")
     parser.add_argument("--gaps", action="store_true", help="tell the layers that run on chunks how many samples passed since the previous cut")
     parser.add_argument("--eval-every", type=int, default=EVAL_EVERY, help="steps between evaluations. With twelve leads the validation set is twelve times larger, so evaluate less often")
     parser.add_argument("--steps", type=int, default=400, help="train until this step")
@@ -296,7 +361,7 @@ def main():
     test = torch.from_numpy(levels[fold == TEST_FOLD]).to(DEVICE)
 
     torch.manual_seed(args.seed)  # the starting weights are drawn here
-    model = build_model(args.cuts, args.chunk, ENCODINGS[args.encoding][0], args.scale, args.gaps)
+    model = build_model(args.cuts, args.chunk, ENCODINGS[args.encoding][0], args.scale, args.gaps, leads=levels.shape[2] if levels.ndim == 3 else 1, timed=args.timed)
     optimizer = torch.optim.AdamW(group_params(model), lr=LEARNING_RATE)
     step, history, saved_cuts = 0, [], {"ecg_id": ecg_id[fold == VAL_FOLD][:KEEP_CUTS_FOR]}
     if args.resume:
