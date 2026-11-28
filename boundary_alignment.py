@@ -114,8 +114,10 @@ if __name__ == "__main__":
     parser.add_argument("--stage", type=int, default=1, help="2: the second stage's cuts of two-stage runs")
     parser.add_argument("--all-marks", action="store_true", help="every kind of mark PTB-XL+ gives, not only the R peak and the start of the QRS")
     args = parser.parse_intermixed_args()
+    per_second = 500 if args.encoding == "500hz" else 100
+    TOLERANCE = TOLERANCE * per_second // 100  # the same 50 ms at either rate: 5 samples at 100 per second, 25 at 500
     table = measure(args.files, args.encoding, ALL_MARKS if args.all_marks else MARKS, args.stage)
-    print(f"test fold, tolerance {TOLERANCE} samples ({TOLERANCE * 10} ms). All numbers except the first four columns are percentages.")
+    print(f"test fold, tolerance {TOLERANCE} samples ({TOLERANCE * 1000 // per_second} ms). All numbers except the first four columns are percentages.")
     print(table.to_string(index=False))
     name = "boundary-alignment" + ("-stage2" if args.stage == 2 else "") + ("-all-marks" if args.all_marks else "") + ".csv"
     table.to_csv(Path(args.files[0]).parent / name, index=False)

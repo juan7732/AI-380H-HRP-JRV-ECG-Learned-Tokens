@@ -21,6 +21,18 @@ copy finetune finetune-scores-diagnostic.csv
 copy finetune finetune-scores-rhythm.csv
 copy ludb ludb-alignment.csv
 copy rotated rotated-scores.csv
+copy beats beat-task-scores.csv
+copy beats beat-clock-scores.csv
+copy explore speed-test.csv
+copy audit probe-scores.csv
+copy audit probe-scores-rhythm.csv
+copy timed probe-scores.csv
+copy timed probe-scores-rhythm.csv
+copy together probe-scores.csv
+copy together probe-scores-rhythm.csv
+copy leads-finetune finetune/finetune-scores-diagnostic.csv
+copy audit finetune/finetune-scores-diagnostic.csv
+copy grid seed-study.csv
 copy rotated rotated-scores-rhythm.csv
 ls results | wc -l
 du -sh results

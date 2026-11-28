@@ -133,6 +133,43 @@ On this dataset the learned cuts are not a usable clock: they sit around chance,
 
 Intervals are about 0.014 either side of each number. On rhythm, learned cuts had been behind even cuts by about 0.03 on the per-sample vector. With time-aware positions about two thirds of that gap closes (0.903 to 0.924 on average, against 0.932), and the beat-sized vectors go from 0.846 to 0.892, above the even-cut model's 0.856. The diagnostic classes do not move (per-sample 0.838, 0.835, 0.836; beat-sized 0.795, 0.816, 0.773). Prediction improves slightly (above). This supports the reading that learned cuts lost rhythm because the inner layers could not tell how much time lay between two chunks. Limits: three seeds, one configuration, no fixed-cut model with time-aware positions for comparison (with even cuts the two ways of counting are the same up to a scale), and the change was checked only as far as "it runs, the timed path is taken, the loss falls". The gap signal tried last night, a weaker form of the same idea, had moved rhythm by 0.008.
 
+**Lead II at 500 samples per second (finished 12:45 AM; one run, targets 20 then 20). At this rate the beat-level cuts do not fall on the beat.** `--encoding 500hz`, 5,000 samples a recording, same model. Best step 10,400; 0.972 bits per sample on the test fold (not comparable with 100 per second: neighbouring samples are much closer together). Chunk lengths reached: 16.3 samples and 342 samples (0.68 s). Against the PTB-XL+ marks with the same 50 ms tolerance (`boundary_alignment.py` now scales it: 25 samples):
+
+| | Near an R peak | R peaks reached | Even cuts | Largest-jumps rule |
+|---|---|---|---|---|
+| Second stage (one cut per 0.73 s) | 10.3% | 9.2% | 12.7%, 14.2% | 92.0% near |
+| First stage (one cut per 16 samples) | 23.4% | 99.9% | 12.6%, 100% | 76.0% near |
+
+No kind of mark does better than even spacing at the second stage except the end of the T wave, slightly (17.6% against 11.7%). So the project's main positive finding, that the second stage settles on about one cut per beat at a landmark of the beat, was not reproduced at 500 samples per second in this one run. At 100 per second the R spike is one or two samples wide and a large jump; at 500 it is a smooth curve over many samples, and the first stage's chunks (32 ms) are shorter than the spike. One seed, one pair of targets, a time limit on nothing; the seed study showed how much one run can differ from the next. The audit's guess that the largest-jumps rule would stop working at this rate was also wrong: it still puts 92% of its cuts near an R peak.
+
+**Twelve leads entering together (`--encoding 12together`), prediction.** Even cuts: 1.851 bits per lead and sample (best step 9,000). Learned cuts: 1.84 on validation at step 10,800, still running. The models that read each lead as its own sequence reach 1.72 to 1.75, with several times as many training steps. Adding twelve leads into one vector per time step costs prediction here; probes to follow.
+
+**The last exploratory results (1:40 AM, Nov 28). The B200 stopped itself after these.**
+
+- **What does chunking buy in compute? (`speed_test.py`, each model alone on the B200, 64 recordings of 1,000 samples.)**
+
+  | Model | Seconds per training step | Most memory |
+  |---|---|---|
+  | Plain Transformer, 11.8 M | 0.032 | 6.6 GB |
+  | H-Net layers, a cut at every sample | 0.125 | 7.1 GB |
+  | One stage, a cut every 4, 16, 32 samples | 0.125, 0.125, 0.124 | 3.6, 2.8, 2.6 GB |
+  | Two stages, even cuts | 0.159 | 2.7 GB |
+  | Two stages, learned cuts (untrained) | 0.213 | 4.9 GB |
+
+  At this length chunking buys memory and no time. The step takes the same 0.125 seconds whether the inner layers see 999 positions or 31, so the cost is in the outer layers, which run on every sample whatever the cuts are. The plain Transformer is four times faster than any of them. The session had told the author that compute was "the one clear benefit" of chunking; for recordings of 1,000 samples and a model this small that is true of memory only (2.7 times less at a cut every 32). Longer inputs or a larger inner network would change the balance; not measured.
+- **Twelve leads entering together, with and without time-aware positions.** Prediction, bits per lead and sample: even cuts 1.851; learned cuts 1.827; learned with time-aware positions 1.831, 1.851, 1.833. Probes (one vector of 256 numbers for all twelve leads, where the other twelve-lead models have 3,072):
+
+  | Model | Rhythm, per sample | Rhythm, beat-sized | Diagnosis, per sample | Diagnosis, beat-sized |
+  |---|---|---|---|---|
+  | Even cuts | 0.901 | 0.848 | 0.870 | 0.802 |
+  | Learned cuts | 0.873 | 0.792 | 0.850 | 0.740 |
+  | Learned, time-aware, seeds 1 to 3 | 0.858, 0.871, 0.874 | 0.771, 0.808, 0.852 | 0.857, 0.858, 0.876 | 0.771, 0.772, 0.828 |
+
+  The gain from time-aware positions seen on lead II does not show on the rhythm labels here (0.868 on average against 0.873 for the one ordinary run). The beat-sized vectors and the diagnostic classes are a little higher on average, inside a spread between seeds of 0.02 to 0.08. Even cuts are ahead of learned cuts on every column. And the whole family is well below the models that read each lead separately (0.91 frozen), which is what one vector for twelve leads costs. So the lead II result for time-aware positions stands on three seeds of one model and was not reproduced on a second model.
+- **The cut check on the large twelve-lead model, final.** Test AUROC: 0.929 as before (cuts drift from 7.3 and 74.5 samples to 14.2 and 63.7); 0.928 with the ratio loss (7.9 and 77.5); 0.926 with the cuts frozen (7.3 and 74.5, unchanged). Intervals about 0.007. The fine-tuned score does not depend on the cuts moving, so "a learned-cut model reaches 0.93" holds with the cuts it was trained to make.
+
+**Machine: the B200.** Started about 10:20 PM, stopped itself about 1:45 AM: about 3.4 hours at $8.99, about $31.
+
 **Errors and dead ends this evening.** Twice the session ended its own connection with a process pattern that matched the command carrying it; one queue had to be restarted. The audit runs were first started beside the seed study and 18 of 22 died for lack of memory. The first fine-tuning queue left the H200 idle for half an hour waiting on one model. `beat_attention.py` first failed on the pod for want of scikit-learn. The lead II low-label curve was run where the author's list said twelve leads.
 
 ## 2026-11-27, afternoon · A seed study and more data, started at the author's direction

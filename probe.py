@@ -91,7 +91,8 @@ def vectors(args):
             from train_hnet import build_model, flag_beats, give_cuts  # needs the H-Net code, which only the rented machine has
             if settings.get("cuts") == "marks":
                 levels = flag_beats(levels, ecg_id, points)
-            model = build_model(settings["cuts"], settings["chunk"], how_many, settings.get("scale", 1), settings.get("gaps", False), timed=settings.get("timed", False))
+            model = build_model(settings["cuts"], settings["chunk"], how_many, settings.get("scale", 1), settings.get("gaps", False), timed=settings.get("timed", False),
+                                leads=levels.shape[2] if levels.ndim == 3 else 1)  # 12 when the leads enter the model together
         else:
             from baseline import PlainModel
             model = PlainModel(settings["width"], settings["layers"], how_many).to(device)
@@ -131,8 +132,8 @@ def vectors(args):
                     model(batch)
                 else:
                     with torch.autocast("cuda", dtype=torch.bfloat16):
-                        output = model(batch, mask=torch.ones_like(batch, dtype=torch.bool))
-                    length = torch.ones_like(batch, dtype=torch.float)  # how many samples each position stands for: 1 for a sample
+                        output = model(batch, mask=torch.ones(batch.shape[:2], dtype=torch.bool, device=device))
+                    length = torch.ones(batch.shape[:2], device=device)  # how many samples each position stands for: 1 for a sample
                     for name, router in zip(["chunks", "chunks_stage2"], output.bpred_output):
                         cuts = router.boundary_mask     # True where a chunk starts. First stage: one per sample. Second: one per first-stage chunk
                         chunks = kept[name].float()     # (recordings, most chunks in the batch, 256)
@@ -149,7 +150,7 @@ def vectors(args):
                         variation = ((length**2).sum(dim=1) / count - average**2).clamp(min=0).sqrt()
                         shortest = length.masked_fill(real == 0, float("inf")).min(dim=1).values
                         found.setdefault(name + "_time", []).append(torch.stack([count.float(), average, variation, shortest, length.max(dim=1).values], dim=1))
-                keep("samples", kept["samples"].float(), torch.ones_like(batch, dtype=torch.float))
+                keep("samples", kept["samples"].float(), torch.ones(batch.shape[:2], device=device))
 
         name = Path(path).name.replace("-best.pt", "").replace(".pt", "") + ("-untrained" if args.untrained else "")
         arrays = {kind: torch.cat(rows).cpu().numpy().astype(np.float32 if kind.endswith("_time") else np.float16) for kind, rows in found.items()}

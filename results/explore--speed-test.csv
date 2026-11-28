@@ -1,0 +1,8 @@
+model,"parameters, millions",seconds per training step,seconds per forward pass,"most memory, GB"
+"plain Transformer, 11.2 M",11.82,0.0323,0.0088,6.58
+"H-Net layers, a cut at every sample (no compression)",11.76,0.1247,0.0228,7.09
+"one stage, a cut every 4 samples",11.76,0.1247,0.0227,3.6
+"one stage, a cut every 16 samples",11.76,0.1245,0.0227,2.77
+"one stage, a cut every 32 samples",11.76,0.1242,0.0229,2.62
+"two stages, a cut every 8 samples then every 10 chunks",12.69,0.1591,0.0305,2.66
+"two stages, learned cuts, targets 8 then 10 (untrained: its cut rate is not the trained one)",12.95,0.2129,0.0326,4.93
