@@ -58,6 +58,59 @@ Learned cuts give no advantage when labels are scarce.
 
 **Exploratory, started 10:36 PM on a B200 (results to follow, one attempt each):** lead II at 500 samples per second; time-aware positions for the innermost layers (`--timed`, three seeds); all twelve leads entering together (`--encoding 12together`); attention pooling over the beat-sized vectors (`beat_attention.py`); and the fine-tuning router check on the large twelve-lead model. `run_explore.sh`.
 
+**First exploratory results (11:10 PM). One attempt each; none of this is tuned or repeated beyond the seeds named.**
+
+- **The probe on the two controls (lead II, diagnostic classes).** No compression, per-sample vector: 0.844, 0.842, 0.835. Beat-detector cuts, per-sample vector: 0.841, 0.838, 0.840. Both level with every other model (0.83 to 0.84). The beat-sized vectors are where they differ:
+
+  | Who places the beat-level cut | Beat-sized vectors, average AUROC |
+  |---|---|
+  | A beat detector (R peak marks) | 0.832, 0.840, 0.839 |
+  | The model (learned) | 0.804, 0.816, 0.796 |
+  | Nobody (even) | 0.776, 0.791, 0.779 |
+
+  With cuts exactly on the beat, a beat-sized vector holds as much as the per-sample vector. Learned cuts get about half of that gain over even cuts. This is the clearest ordering in the project, and it says the learned tokenizer behaves like an imperfect beat detector.
+- **How fast each learns** (validation bits, lead II, three seeds; steps to reach 2.00): learned cuts 3,333; even cuts 2,067; beat-detector cuts 2,200; no compression 867; the plain Transformer never. A model that has to find its cuts starts slower than one that is given them and ends in the same place. Per step only; the cost of a step differs and is measured by `speed_test.py`.
+- **A task about single beats (`beat_task.py`, MIT-BIH, 100,415 beats, a dataset and device the models never saw; train on 22 records, report on 22 others).** AUROC on the second half, average of three seeds:
+
+  | Cuts | Score from | Ventricular | Supraventricular | Anything not normal |
+  |---|---|---|---|---|
+  | Learned | the model's surprise, no training on labels | 0.872 | 0.440 | 0.739 |
+  | Learned | beat token | 0.746 | 0.370 | 0.614 |
+  | Learned | per-sample vector | 0.895 | 0.528 | 0.679 |
+  | Even | surprise | 0.868 | 0.428 | 0.736 |
+  | Even | beat token | 0.713 | 0.506 | 0.607 |
+  | Even | per-sample vector | 0.917 | 0.573 | 0.769 |
+  | Beat detector | surprise | 0.882 | 0.448 | 0.753 |
+  | Beat detector | beat token | 0.906 | 0.604 | 0.726 |
+  | Beat detector | per-sample vector | 0.933 | 0.623 | 0.782 |
+
+  Two things. A model trained only to predict the next sample of PTB-XL recordings is more surprised by ventricular beats in another dataset, strongly enough to score 0.87 with no label ever shown to it. And the learned beat token does not beat the per-sample vector; only the detector's token comes close. Supraventricular beats are near chance for everything, including below 0.5 for surprise: those beats have a normal shape and arrive early, and nothing here measures timing. For the beat-detector rows the cardiologists' own beat positions stood in for the detector, which flatters them. The record split is written from memory of the usual one; the class counts match the published ones closely.
+- **Attention pooling over the beat-sized vectors (`beat_attention.py`).** Validation AUROC, learned cuts: average pooling 0.815, 0.820, 0.812; attention pooling 0.799, 0.813, 0.784. Attention overfits within 14 to 18 passes and does not help. The plain-average head was still improving when its 60 passes ran out, so both are under-trained in different ways.
+- **Fine-tuning the large twelve-lead model, cuts watched (first pass only so far).** Without the ratio loss the first-stage chunk length goes from 7.3 to 13.6 samples and the second from 74.5 to 62.5 in one pass (validation 0.931). With the ratio loss: 8.7 and 83.8 (0.932). With the cut-deciding layers frozen: 7.2 and 74.2 (0.928). The frozen run still moved by 1% because the table that turns levels into vectors was left training; fixed, and the frozen runs restarted (the lead II frozen-cuts figure above, 0.846, has the same flaw).
+- **Still running at 11:10 PM:** 500 samples per second (step 1,800: 1.04 bits per sample, chunks of 16 and 295 samples); time-aware positions (three seeds, step 4,000: 1.971, 1.982, 1.977 validation); twelve leads together (not started); `speed_test.py` when the card is empty.
+
+**The beat task widened to every kind of lead II model (11:30 PM, at the author's request; 27 models, three seeds of each kind).**
+
+| Model | Surprise, no labels: ventricular | Token + classifier: ventricular | Token + classifier: anything not normal | Token read this long after the R peak (median) |
+|---|---|---|---|---|
+| Plain Transformer | 0.885 | no tokens (per-sample vector at 300 ms: 0.915) | (0.730) | |
+| A cut at every sample | 0.884 | 0.979 | 0.881 | 30 ms |
+| One stage, even cuts every 16 | 0.870 | 0.893 | 0.812 | 100 ms |
+| One stage, learned, target 16 | 0.874 | 0.872 | 0.667 | 40 to 50 ms |
+| One stage, even cuts every 32 | 0.877 | 0.806 | 0.700 | 180 ms |
+| One stage, learned, target 32 | 0.870 | 0.794 | 0.664 | 50 to 100 ms |
+| Two stages, beat-detector cuts | 0.882 | 0.906 | 0.726 | 740 ms |
+| Two stages, learned | 0.872 | 0.746 | 0.614 | 310 to 700 ms |
+| Two stages, even | 0.868 | 0.713 | 0.607 | 420 ms |
+
+- **Surprise does not depend on chunking.** Every kind of model scores 0.87 to 0.89 on ventricular beats, the plain Transformer included. Around a normal beat the models spend 3.6 to 3.9 bits per sample, around a ventricular beat 5.1 to 5.6. It is a property of predicting the signal.
+- **For labelling a beat, finer tokens are better.** The model with no compression, read 30 ms after the R peak, scores 0.979; the score falls as the tokens get coarser. At the same token size learned cuts are not ahead of even cuts on one stage (0.872 against 0.893; 0.794 against 0.806) and a little ahead on two (0.746 against 0.713). So the session's guess that this was "the setting where beat-sized tokens should matter most" was wrong: a beat-sized token is too coarse for a question about one beat's shape.
+- The per-sample reference at 300 ms after the R peak, used in the first table, was a poor choice of moment; the vector just after the spike holds far more.
+
+**Time-aware positions (`--timed`), prediction.** Test bits 1.937, 1.953, 1.946 over three seeds, against about 1.957 for the same model with ordinary positions (the seed study's QRS and T-wave groups: 1.957 and 1.956). A small gain, about the size of the spread between seeds. Its probes, the point of the change, are being extracted.
+
+**Frozen cuts, corrected.** With the input table frozen as well, the lead II runs reach 0.852, 0.858 and 0.858 on validation; the unfrozen runs reached 0.858, 0.855 and 0.858. No difference.
+
 **Errors and dead ends this evening.** Twice the session ended its own connection with a process pattern that matched the command carrying it; one queue had to be restarted. The audit runs were first started beside the seed study and 18 of 22 died for lack of memory. The first fine-tuning queue left the H200 idle for half an hour waiting on one model. `beat_attention.py` first failed on the pod for want of scikit-learn. The lead II low-label curve was run where the author's list said twelve leads.
 
 ## 2026-11-27, afternoon · A seed study and more data, started at the author's direction

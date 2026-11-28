@@ -1,6 +1,8 @@
 """Exploratory (Nov 27, night): a task about single beats, on a dataset the models never saw (MIT-BIH Arrhythmia).
 
-Every beat in MIT-BIH carries a cardiologist's label. Two questions, for the two-stage lead II models, frozen:
+Every beat in MIT-BIH carries a cardiologist's label. Two questions, for lead II models, frozen. Any model can be
+given: two stages, one stage, a cut at every sample, or the plain Transformer (which has no tokens, so only the
+surprise and the per-sample vector are scored for it). The token read is always the innermost stage's.
 
   1. Is the model more surprised by abnormal beats? No training at all: the model's bits per sample around each beat,
      used directly as a score for "this beat is abnormal".
@@ -83,28 +85,44 @@ def vectors(args):
     for path in args.files:
         saved = torch.load(path, map_location="cuda", weights_only=False)
         settings = settings_of(path, saved)
-        model = build_model(settings["cuts"], settings["chunk"], LEVELS, settings.get("scale", 1), settings.get("gaps", False), timed=settings.get("timed", False))
+        chunked = settings.get("chunk") is not None  # the plain Transformer has no chunk setting
+        stages = settings.get("chunk") if isinstance(settings.get("chunk"), list) else [settings.get("chunk")]  # one-stage runs stored a single number
+        if chunked:
+            model = build_model(settings["cuts"], settings["chunk"], LEVELS, settings.get("scale", 1), settings.get("gaps", False), timed=settings.get("timed", False))
+        else:
+            from baseline import PlainModel
+            model = PlainModel(settings["width"], settings["layers"], LEVELS).cuda()
         model.load_state_dict(saved["model"])
         model.eval()
         signal = levels.clone()
-        if settings["cuts"] == "marks":  # a model whose cuts come from a beat detector: here the cardiologists' beat positions play the detector
+        if settings.get("cuts") == "marks":  # a model whose cuts come from a beat detector: here the cardiologists' beat positions play the detector
             signal[beat_window, beat_offset] += BEAT_FLAG
         kept = {}
-        model.backbone.main_network.main_network.register_forward_hook(lambda layer, inputs, output: kept.update(chunks=output[0]))
-        model.lm_head.register_forward_hook(lambda layer, inputs, output: kept.update(samples=inputs[0]))
+        if chunked:
+            innermost = model.backbone
+            for _ in stages:  # one step inwards per stage of chunking
+                innermost = innermost.main_network
+            innermost.register_forward_hook(lambda layer, inputs, output: kept.update(chunks=output[0]))
+        (model.lm_head if chunked else model.to_scores).register_forward_hook(lambda layer, inputs, output: kept.update(samples=inputs[0]))
 
         found = {name: [] for name in ["next", "next_ok", "lag", "sample", "sample_ok", "surprise", "surprise_ok"]}
         with torch.no_grad():
             for begin in range(0, len(signal), 256):
-                batch = give_cuts(model, signal[begin : begin + 256], settings["chunk"][0])
+                batch = give_cuts(model, signal[begin : begin + 256], stages[0]) if chunked else signal[begin : begin + 256]
                 inputs, targets = batch[:, :-1], batch[:, 1:]
-                with torch.autocast("cuda", dtype=torch.bfloat16):
-                    output = model(inputs, mask=torch.ones_like(inputs, dtype=torch.bool))
-                bits = F.cross_entropy(output.logits.float().transpose(1, 2), targets, reduction="none") / math.log(2)  # bits[:, i] is the surprise at sample i + 1
-                stage1 = output.bpred_output[0].boundary_mask
-                which1 = stage1.long().cumsum(dim=1) - 1
-                stage2 = stage1 & output.bpred_output[1].boundary_mask.gather(1, which1)  # beat-level cuts, on the samples
-                which2 = stage2.long().cumsum(dim=1) - 1  # for every sample, the number of the beat-level chunk it is in
+                if chunked:
+                    with torch.autocast("cuda", dtype=torch.bfloat16):
+                        output = model(inputs, mask=torch.ones_like(inputs, dtype=torch.bool))
+                    logits = output.logits
+                    stage2 = output.bpred_output[0].boundary_mask  # the innermost stage's cuts, placed on the samples
+                    for router in output.bpred_output[1:]:
+                        stage2 = stage2 & router.boundary_mask.gather(1, stage2.long().cumsum(dim=1) - 1)
+                else:
+                    logits = model(inputs)
+                    stage2 = torch.zeros_like(inputs, dtype=torch.bool)  # no cuts, so no tokens
+                    kept["chunks"] = torch.zeros(len(batch), 1, 1, device="cuda")
+                bits = F.cross_entropy(logits.float().transpose(1, 2), targets, reduction="none") / math.log(2)  # bits[:, i] is the surprise at sample i + 1
+                which2 = (stage2.long().cumsum(dim=1) - 1).clamp(min=0)  # for every sample, the number of the innermost chunk it is in
 
                 mine = (beat_window >= begin) & (beat_window < begin + len(batch))
                 rows, offsets = beat_window[mine] - begin, beat_offset[mine]
@@ -127,7 +145,7 @@ def vectors(args):
         name = Path(path).name.replace("-best.pt", "")
         arrays = {key: np.concatenate(parts) for key, parts in found.items()}
         np.savez_compressed(f"runs/beats/{name}.npz", **arrays)
-        print(f"{name}: {len(arrays['lag'])} beats; a next token for {arrays['next_ok'].mean():.1%}, taken {np.median(arrays['lag'][arrays['next_ok']]):.0f} samples after the R peak (median)", flush=True)
+        print(f"{name}: {len(arrays['lag'])} beats; a next token for {arrays['next_ok'].mean():.1%}" + (f", taken {np.median(arrays['lag'][arrays['next_ok']]):.0f} samples after the R peak (median)" if arrays["next_ok"].any() else ""), flush=True)
 
 
 def score(args):
@@ -142,8 +160,11 @@ def score(args):
     rows = []
     for path in sorted(args.files):
         saved = np.load(path)
-        usable = saved["next_ok"] & saved["sample_ok"] & saved["surprise_ok"]  # the same beats for every row of this model
-        tried = {"surprise, no training": None, "next token": saved["next"], "sample vector": saved["sample"], "both": np.hstack([saved["next"], saved["sample"]])}
+        usable = saved["sample_ok"] & saved["surprise_ok"]  # the same beats for every row of this model
+        tried = {"surprise, no training": None, "sample vector": saved["sample"]}
+        if saved["next_ok"].any():  # a model with tokens
+            usable = usable & saved["next_ok"]
+            tried = {"surprise, no training": None, "next token": saved["next"], "sample vector": saved["sample"], "both": np.hstack([saved["next"], saved["sample"]])}
         for how, x in tried.items():
             row = {"model": Path(path).stem, "from": how, "beats scored": int((usable & report_on).sum())}
             for question, yes in questions.items():

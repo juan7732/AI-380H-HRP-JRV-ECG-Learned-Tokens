@@ -83,7 +83,10 @@ def train(args):
         if not args.scratch:
             model.load_state_dict(saved["model"])
         if args.freeze_cuts:
-            # A stage's cuts are decided by its chunking step from what the layers before it produce. Freeze both, at every stage.
+            # A stage's cuts are decided by its chunking step from what the layers before it produce. Freeze both, at every stage,
+            # and the table that turns levels into vectors, which feeds the first of them. (The first version left that table
+            # training, and the first-stage chunk length still moved by about 1%.)
+            model.embeddings.requires_grad_(False)
             stage = model.backbone
             for _ in targets:
                 stage.encoder.requires_grad_(False)
