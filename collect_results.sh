@@ -10,7 +10,7 @@ mkdir -p results
 copy() {  # copy <batch folder in runs/> <file> : becomes results/<batch>--<file>
   [ -f "runs/$1/$2" ] && cp "runs/$1/$2" "results/$1--$(basename "$2")"
 }
-for batch in batch2 batch3 two gaps leads leads-seeds leads-finetune more grid; do
+for batch in batch2 batch3 two gaps leads leads-seeds leads-finetune more grid audit timed together; do
   for file in results-by-run.csv probe-scores.csv probe-scores-rhythm.csv probe-pairs.csv probe-pairs-rhythm.csv \
               boundary-alignment-stage2-all-marks.csv marks-stage1.csv marks-stage2.csv seed-study.csv \
               finetune/finetune-scores-diagnostic.csv finetune/finetune-scores-rhythm.csv; do

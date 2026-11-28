@@ -44,7 +44,10 @@ from ecg_data import ENCODINGS, PTBXL, RATE, TEST_FOLD, TRAIN_FOLDS, VAL_FOLD, d
 OUT = Path("runs/probe")
 CLASSES = ["NORM", "MI", "STTC", "CD", "HYP"]  # normal, heart attack, ST/T changes, conduction disturbance, hypertrophy
 RHYTHM_MINIMUM = 30                            # a rhythm statement is scored only if at least this many test recordings carry it
-C_VALUES = [0.01, 0.1, 1.0, 10.0]              # strengths of regularisation to try; smaller means a more cautious classifier
+C_VALUES = [0.0001, 0.001, 0.01, 0.1, 1.0, 10.0]  # strengths of regularisation to try; smaller means a more cautious classifier
+# Until Nov 27 the list started at 0.01. The author's audit found that the wide twelve-lead vectors (3,072 and 6,144 numbers)
+# were choosing 0.01, the edge of the list, and the larger models were held back by it. The lead II tables were made with the
+# old list, where the edge was not being chosen; the twelve-lead tables were remade with this one.
 RESAMPLES = 1000                               # how many times the test recordings are redrawn for the intervals
 
 
