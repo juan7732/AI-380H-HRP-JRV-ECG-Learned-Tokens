@@ -16,6 +16,14 @@ surprise and the per-sample vector are scored for it). The token read is always 
     uv run python beat_task.py build                                   on the laptop: MIT-BIH to our encoding
     python beat_task.py vectors checkpoints/two-c8x10-s1-best.pt       on the GPU
     uv run python beat_task.py score runs/beats/*.npz                  on the laptop
+    uv run python beat_task.py clock runs/beats/two-c8x10-s*.npz       on the laptop: the cuts used as a clock
+
+clock: a beat that arrives early looks normal, so no vector above finds it. But a model that makes one cut per beat
+    is also timing the beats: the gap between two cuts is the time between two beats. For each beat, six numbers are
+    taken from the cuts around it (the three gaps nearest the beat, in samples and as a share of the window's usual
+    gap) and a logistic regression is fitted on them. The same six numbers are taken from three other sets of cuts:
+    the cardiologists' beat positions (the best a clock could do), even cuts (no clock at all), and cuts at the
+    window's largest sample-to-sample changes, as many as the model made (a rule that learns nothing).
 
 build: the MLII lead (close to lead II) of each record, brought from 360 to 100 samples per second and to levels of
     1/64 mV, cut into windows of 10 seconds. The four records with a pacemaker are left out, as is usual. Beat labels
@@ -105,7 +113,7 @@ def vectors(args):
             innermost.register_forward_hook(lambda layer, inputs, output: kept.update(chunks=output[0]))
         (model.lm_head if chunked else model.to_scores).register_forward_hook(lambda layer, inputs, output: kept.update(samples=inputs[0]))
 
-        found = {name: [] for name in ["next", "next_ok", "lag", "sample", "sample_ok", "surprise", "surprise_ok"]}
+        found = {name: [] for name in ["next", "next_ok", "lag", "sample", "sample_ok", "surprise", "surprise_ok", "cuts"]}
         with torch.no_grad():
             for begin in range(0, len(signal), 256):
                 batch = give_cuts(model, signal[begin : begin + 256], stages[0]) if chunked else signal[begin : begin + 256]
@@ -123,6 +131,7 @@ def vectors(args):
                     kept["chunks"] = torch.zeros(len(batch), 1, 1, device="cuda")
                 bits = F.cross_entropy(logits.float().transpose(1, 2), targets, reduction="none") / math.log(2)  # bits[:, i] is the surprise at sample i + 1
                 which2 = (stage2.long().cumsum(dim=1) - 1).clamp(min=0)  # for every sample, the number of the innermost chunk it is in
+                found["cuts"].append(stage2.cpu().numpy())  # one row per window: where the innermost stage cut
 
                 mine = (beat_window >= begin) & (beat_window < begin + len(batch))
                 rows, offsets = beat_window[mine] - begin, beat_offset[mine]
@@ -188,9 +197,55 @@ def score(args):
     print(table.groupby(["cuts", "from"], sort=False)[list(questions)].mean().round(3).to_string())
 
 
+def gaps_around(cut_positions, offset):
+    """Six numbers about the timing of one beat, from a window's cuts: the gap that ends at the last cut before the beat,
+    the gap the beat falls in and the gap after it, in samples and as a share of the window's median gap. None if a gap is missing."""
+    at = np.searchsorted(cut_positions, offset, side="right") - 1  # the last cut at or before the R peak
+    if at < 1 or at + 2 >= len(cut_positions):
+        return None
+    three = np.diff(cut_positions[at - 1 : at + 3]).astype(float)
+    return np.concatenate([three, three / np.median(np.diff(cut_positions))])
+
+
+def clock(args):
+    from sklearn.linear_model import LogisticRegression
+    from sklearn.metrics import roc_auc_score
+    from sklearn.preprocessing import StandardScaler
+
+    data = np.load(ENCODED)
+    kind, record, window, offset = data["beat_kind"], data["beat_record"], data["beat_window"], data["beat_offset"]
+    levels = data["levels"].astype(int)
+    fit_on, report_on = np.isin(record, FIRST_HALF), np.isin(record, SECOND_HALF)
+    questions = {"supraventricular": kind == "S", "ventricular": kind == "V", "not normal": kind != "N"}
+    jump = np.abs(np.diff(levels, axis=1))[:, :-1]  # the change into each sample, lined up with the cuts' positions 1 to 998
+    beats_in = [np.sort(offset[window == w]) for w in range(len(levels))]  # the cardiologists' beat positions, per window
+
+    def score(cuts_of, name, cuts_per_window=None):
+        features = [gaps_around(cuts_of(w), o) for w, o in zip(window, offset)]
+        usable = np.array([f is not None for f in features])
+        x = np.array([f for f in features if f is not None])
+        x = StandardScaler().fit(x[fit_on[usable]]).transform(x)
+        row = {"cuts from": name, "beats scored": int((usable & report_on).sum())}
+        for question, yes in questions.items():
+            classifier = LogisticRegression(max_iter=1000).fit(x[fit_on[usable]], yes[usable & fit_on])
+            row[question] = round(roc_auc_score(yes[usable & report_on], classifier.predict_proba(x[report_on[usable]])[:, 1]), 4)
+        print("  ".join(f"{key}: {value}" for key, value in row.items()), flush=True)
+        return row
+
+    rows = [score(lambda w: beats_in[w], "the cardiologists' beat positions (ceiling)"),
+            score(lambda w: np.arange(0, 999, 77), "even cuts every 77 samples (no clock)")]
+    for path in sorted(args.files):
+        cuts = np.load(path)["cuts"]
+        rows.append(score(lambda w: np.flatnonzero(cuts[w]), Path(path).stem))
+        counts = cuts.sum(axis=1)
+        order = np.argsort(-jump, axis=1)
+        rows.append(score(lambda w: np.sort(order[w, : counts[w]]) + 1, f"largest jumps, as many cuts as {Path(path).stem}"))
+    pd.DataFrame(rows).to_csv(Path(args.files[0]).parent / "beat-clock-scores.csv", index=False)
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
-    parser.add_argument("half", choices=["build", "vectors", "score"])
+    parser.add_argument("half", choices=["build", "vectors", "score", "clock"])
     parser.add_argument("files", nargs="*")
     args = parser.parse_args()
-    build() if args.half == "build" else vectors(args) if args.half == "vectors" else score(args)
+    build() if args.half == "build" else vectors(args) if args.half == "vectors" else score(args) if args.half == "score" else clock(args)

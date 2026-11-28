@@ -111,6 +111,28 @@ Learned cuts give no advantage when labels are scarce.
 
 **Frozen cuts, corrected.** With the input table frozen as well, the lead II runs reach 0.852, 0.858 and 0.858 on validation; the unfrozen runs reached 0.858, 0.855 and 0.858. No difference.
 
+**The cuts as a clock for early beats (11:50 PM; the session's recommendation, and it failed).** `beat_task.py clock`. A supraventricular beat looks normal and arrives early, so no vector finds it. The idea: a model that cuts once per beat is also timing the beats, so the gaps between its cuts should show an early beat. Six numbers per beat from the cuts around it, a logistic regression fitted on the first half of the patients, AUROC on the second half:
+
+| Cuts from | Supraventricular | Ventricular | Anything not normal |
+|---|---|---|---|
+| The cardiologists' beat positions (the most a clock could give) | 0.661 | 0.962 | 0.913 |
+| Even cuts (no clock) | 0.500 | 0.500 | 0.500 |
+| Learned beat-level cuts, six two-stage models | 0.37 to 0.63 | 0.44 to 0.66 | 0.46 to 0.62 |
+| Cuts at the largest jumps, as many as each model made | 0.41 to 0.55 | 0.57 to 0.77 | 0.59 to 0.67 |
+
+On this dataset the learned cuts are not a usable clock: they sit around chance, some below it, and the one-line rule that learns nothing times the beats better. Even perfect timing only reaches 0.66 on supraventricular beats with these six numbers. The models were trained on PTB-XL; on MIT-BIH between 7% and 22% of beats have no beat-level cut after them inside the window. On the author's watch recordings the cuts had looked regular, so this is about how well the cuts carry over to a harder dataset, not a claim about PTB-XL.
+
+**Time-aware positions (`--timed`): the rhythm probe (midnight). The one exploratory change that moved a score.** The innermost layers count position in samples, not in chunks. Lead II, two-stage, learned cuts, three seeds; the comparison rows are last night's models with ordinary positions. Average AUROC on the five rhythm labels, test fold:
+
+| Model | Per-sample vector | Beat-sized vectors |
+|---|---|---|
+| Learned cuts, ordinary positions | 0.901, 0.904, 0.905 | 0.847, 0.844, 0.847 |
+| Learned cuts, time-aware positions | 0.929, 0.926, 0.917 | 0.910, 0.906, 0.859 |
+| Even cuts, ordinary positions | 0.931, 0.940, 0.924 | 0.833, 0.880, 0.854 |
+| Five plain numbers (no model) | 0.917 | |
+
+Intervals are about 0.014 either side of each number. On rhythm, learned cuts had been behind even cuts by about 0.03 on the per-sample vector. With time-aware positions about two thirds of that gap closes (0.903 to 0.924 on average, against 0.932), and the beat-sized vectors go from 0.846 to 0.892, above the even-cut model's 0.856. The diagnostic classes do not move (per-sample 0.838, 0.835, 0.836; beat-sized 0.795, 0.816, 0.773). Prediction improves slightly (above). This supports the reading that learned cuts lost rhythm because the inner layers could not tell how much time lay between two chunks. Limits: three seeds, one configuration, no fixed-cut model with time-aware positions for comparison (with even cuts the two ways of counting are the same up to a scale), and the change was checked only as far as "it runs, the timed path is taken, the loss falls". The gap signal tried last night, a weaker form of the same idea, had moved rhythm by 0.008.
+
 **Errors and dead ends this evening.** Twice the session ended its own connection with a process pattern that matched the command carrying it; one queue had to be restarted. The audit runs were first started beside the seed study and 18 of 22 died for lack of memory. The first fine-tuning queue left the H200 idle for half an hour waiting on one model. `beat_attention.py` first failed on the pod for want of scikit-learn. The lead II low-label curve was run where the author's list said twelve leads.
 
 ## 2026-11-27, afternoon · A seed study and more data, started at the author's direction
