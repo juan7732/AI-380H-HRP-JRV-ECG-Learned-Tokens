@@ -34,5 +34,7 @@ copy leads-finetune finetune/finetune-scores-diagnostic.csv
 copy audit finetune/finetune-scores-diagnostic.csv
 copy grid seed-study.csv
 copy rotated rotated-scores-rhythm.csv
+copy hz500 boundary-alignment.csv
+copy hz500 boundary-alignment-stage2-all-marks.csv
 ls results | wc -l
 du -sh results

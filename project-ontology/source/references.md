@@ -1,6 +1,6 @@
 # References
 
-Every source the project relies on, in one list. Last updated Nov 25, 2026.
+Every source the project relies on, in one list. Last updated Nov 29, 2026.
 
 **Marks.** **[read]** opened and read for this project. **[checked]** title, authors and venue confirmed against arXiv, Crossref or the source's own page; content not read in full. **[lead]** known only from a summary or general knowledge.
 
@@ -10,19 +10,20 @@ Every source the project relies on, in one list. Last updated Nov 25, 2026.
 
 | Source | Mark |
 |---|---|
-| Wagner P, Strodthoff N, Bousseljot R-D, Kreiseler D, et al. "PTB-XL, a large publicly available electrocardiography dataset." Scientific Data 2020;7:154. doi:10.1038/s41597-020-0495-6 | [checked] |
+| Wagner P, Strodthoff N, Bousseljot R-D, Kreiseler D, et al. "PTB-XL, a large publicly available electrocardiography dataset." Scientific Data 2020;7:154. doi:10.1038/s41597-020-0495-6 | [read] |
 | PTB-XL v1.0.3 on PhysioNet, https://physionet.org/content/ptb-xl/1.0.3/ | [read] |
-| Strodthoff N, Mehari T, Nagel C, Aston PJ, et al. "PTB-XL+, a comprehensive electrocardiographic feature dataset." Scientific Data 2023;10:279. doi:10.1038/s41597-023-02153-8 | [checked] |
+| Strodthoff N, Mehari T, Nagel C, Aston PJ, et al. "PTB-XL+, a comprehensive electrocardiographic feature dataset." Scientific Data 2023;10:279. doi:10.1038/s41597-023-02153-8 | [read] |
 | Goldberger AL, Amaral LAN, Glass L, Hausdorff JM, et al. "PhysioBank, PhysioToolkit, and PhysioNet." Circulation 2000;101(23):e215. doi:10.1161/01.CIR.101.23.e215 | [checked] |
 
 ## The architecture (`resources/relevant-research/`)
 
 | Source | Mark |
 |---|---|
-| Hwang S, Wang B, Gu A. "Dynamic Chunking for End-to-End Hierarchical Sequence Modeling." arXiv:2507.07955 (2025). The H-Net paper. | [checked] |
+| Hwang S, Wang B, Gu A. "Dynamic Chunking for End-to-End Hierarchical Sequence Modeling." arXiv:2507.07955 (2025). The H-Net paper. | [read] |
 | H-Net code, https://github.com/goombalab/hnet (MIT license) | [read] for license, contents and dependencies |
+| bycloud. "The Beginning of the End for AI Tokenization?" YouTube video, 2026. https://www.youtube.com/watch?v=6RYD6yZVcUY&t=1078s (introduced the author to Cartesia's H-Net models) | [read] |
 | Cartesia Research. "From Tokens to Bytes I: Scaling Hierarchical Networks" and "II: Learning from Raw Data." Oct 28, 2026. https://www.cartesia.ai/blog/from-tokens-to-bytes-part-1 and part-2 | [lead] |
-| Shah A, Li J, Idehpour P, Fallahpour A, et al. "dnaHNet: A Scalable and Hierarchical Foundation Model for Genomic Sequence Learning." arXiv:2602.10603 (2026) | [checked] |
+| Shah A, Li J, Idehpour P, Fallahpour A, et al. "dnaHNet: A Scalable and Hierarchical Foundation Model for Genomic Sequence Learning." arXiv:2602.10603 (2026) | [read] |
 | Ledneva D, Kuznetsov D. "LDARNet: DNA Adaptive Representation Network with Learnable Tokenization for Genomic Modeling." arXiv:2606.04552 (2026) | [checked] |
 | Pagnoni A, Pasunuru R, Rodriguez P, Nguyen J, et al. "Byte Latent Transformer: Patches Scale Better Than Tokens." arXiv:2412.09871 (2024) | [checked] |
 | Slagle K. "SpaceByte: Towards Deleting Tokenization from Large Language Modeling." arXiv:2404.14408 (2024) | [checked] |
@@ -33,8 +34,8 @@ Every source the project relies on, in one list. Last updated Nov 25, 2026.
 
 | Source | Mark |
 |---|---|
-| Strodthoff N, Wagner P, Schaeffter T, Samek W. "Deep Learning for ECG Analysis: Benchmarks and Insights from PTB-XL." arXiv:2004.13701 (2020). The benchmark for the dataset. | [read] for how recordings are selected per task and for Table II (Nov 27, 2026); the rest [checked]. arXiv non-exclusive licence, so the PDF is kept in `local-only/` |
-| Tahery S, Akhlaghi FH, Amirsoleimani T. "HeartBERT: A Self-Supervised ECG Embedding Model for Efficient and Effective Medical Signal Analysis." arXiv:2411.11896 (2024) | [checked] |
+| Strodthoff N, Wagner P, Schaeffter T, Samek W. "Deep Learning for ECG Analysis: Benchmarks and Insights from PTB-XL." arXiv:2004.13701 (2020). The benchmark for the dataset. | [read] (arXiv non-exclusive licence, so the PDF is kept in `local-only/`) |
+| Tahery S, Akhlaghi FH, Amirsoleimani T. "HeartBERT: A Self-Supervised ECG Embedding Model for Efficient and Effective Medical Signal Analysis." arXiv:2411.11896 (2024) | [read] |
 | McKeen K, Masood S, Toma A, Rubin B, et al. "ECG-FM: An Open Electrocardiogram Foundation Model." arXiv:2408.05178 (2024) | [checked] |
 
 ## Still to find
