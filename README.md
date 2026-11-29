@@ -38,6 +38,9 @@ Code so far:
 - `docs/stages.html`: a page on the two-stage model: chunks of chunks on a real recording, the ratio loss, and the padding fault found in the released code.
 - `results/`: the small summary tables the notebook's figures are drawn from; `collect_results.sh` copies them out of the training runs.
 - `run_finetune_queue.sh`: fine-tunes the twelve-lead models one after another as the card has room.
+- `run_audit_lead2.sh`: the controls from the author's audit of Nov 27 (fine-tuning with the ratio loss and with frozen cuts, the low-label curve, a cut at every sample).
+- Exploratory, one attempt each (Nov 27, night): `run_explore.sh` starts them. `untrained_cuts.py` (where an untrained model would cut), `beat_attention.py` (attention pooling over beat-sized vectors), `beat_task.py` (single beats in MIT-BIH: surprise, beat tokens, the cuts as a clock), `speed_test.py` (time and memory per step), and in `train_hnet.py` the options `--cuts marks`, `--timed`, `--encoding 12together` and `--encoding 500hz`.
+- `apple_watch.py`: runs the models on the author's own watch recordings. Its data lives only in `data/apple-watch/`, which is git-ignored and never trained on.
 - `seed_study.py`, `run_seeds.sh`: many runs of one model that differ only in their seeds, and where each one's cuts settle.
 - `figures/`: check figures made by the scripts above.
 

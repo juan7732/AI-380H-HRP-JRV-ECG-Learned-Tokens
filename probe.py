@@ -298,7 +298,7 @@ def score(args):
     pairs = []
     for (model, kind), learned in kept.items():
         other = (model.replace("hnet-", "fixed-").replace("two-", "twofixed-"), kind)
-        if model.startswith(("hnet-", "two-")) and other in kept:
+        if ("hnet-" in model or model.startswith("two-")) and other in kept:
             difference = learned - kept[other]  # on the test fold, then on each redraw: the same recordings for both models
             low, high = np.percentile(difference[1:], [2.5, 97.5])
             pairs.append({"learned": model, "fixed": other[0], "vector": kind, "learned minus fixed": round(difference[0], 4), "low": round(low, 4), "high": round(high, 4)})

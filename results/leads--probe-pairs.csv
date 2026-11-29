@@ -1,0 +1,18 @@
+learned,fixed,vector,learned minus fixed,low,high
+leads-x1-hnet-c16,leads-x1-fixed-c16,chunks,0.0109,0.0061,0.0156
+leads-x1-hnet-c16,leads-x1-fixed-c16,chunks_weighted,0.007,0.003,0.0111
+leads-x1-hnet-c16,leads-x1-fixed-c16,samples,-0.0036,-0.008,0.0007
+leads-x1-hnet-c32,leads-x1-fixed-c32,chunks,0.0192,0.015,0.0234
+leads-x1-hnet-c32,leads-x1-fixed-c32,chunks_weighted,0.0196,0.0155,0.0237
+leads-x1-hnet-c32,leads-x1-fixed-c32,samples,0.0037,0.0003,0.007
+leads-x2-hnet-c16,leads-x2-fixed-c16,chunks,-0.0078,-0.0126,-0.0027
+leads-x2-hnet-c16,leads-x2-fixed-c16,chunks_weighted,-0.0058,-0.0106,-0.0007
+leads-x2-hnet-c16,leads-x2-fixed-c16,samples,0.0007,-0.002,0.0037
+leads-x2-hnet-c32,leads-x2-fixed-c32,chunks,0.103,0.0933,0.1136
+leads-x2-hnet-c32,leads-x2-fixed-c32,chunks_weighted,0.1064,0.097,0.1165
+leads-x2-hnet-c32,leads-x2-fixed-c32,samples,-0.0027,-0.0055,-0.0
+leads-x2-hnet-c8x10,leads-x2-fixed-c8x10,chunks,-0.007,-0.011,-0.0029
+leads-x2-hnet-c8x10,leads-x2-fixed-c8x10,chunks_weighted,-0.0028,-0.0067,0.0013
+leads-x2-hnet-c8x10,leads-x2-fixed-c8x10,chunks_stage2,0.065,0.0561,0.074
+leads-x2-hnet-c8x10,leads-x2-fixed-c8x10,chunks_stage2_weighted,0.064,0.0549,0.0729
+leads-x2-hnet-c8x10,leads-x2-fixed-c8x10,samples,0.0006,-0.0025,0.0034

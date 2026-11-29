@@ -15,6 +15,13 @@ File names are `<batch>--<table>.csv`.
 | `leads` | Nov 27: all twelve leads pooled, two sizes of model, one seed |
 | `finetune` | Nov 27: every lead II model fine-tuned on the labels |
 | `ludb` | Nov 27: cuts against marks placed by cardiologists |
+| `leads-finetune` | Nov 27: the twelve-lead models fine-tuned on the labels (three seeds of the small two-stage pair, the more-data models, one from fresh weights) |
+| `grid` | Nov 27: the seed study, 52 runs of the two-stage lead II model |
+| `more`, `leads-seeds` | Nov 27: twelve-lead models with more data, and seeds of the small ones |
+| `audit` | Nov 27, evening: controls from the author's audit (a cut at every sample, beat-detector cuts, fine-tuning variants, fewer labels) |
+| `rotated`, `beats`, `timed`, `together`, `explore` | Nov 27, night: exploratory, one attempt each (the rotated profile, single beats in MIT-BIH, time-aware positions, twelve leads together, the speed test) |
+
+The twelve-lead probe tables (`leads--probe-scores*.csv`) were remade on Nov 28 with a wider list of regularisation settings; the earlier ones are kept as `leads--probe-scores-grid-from-0.01.csv` and `leads--probe-scores-rhythm-grid-from-0.01.csv`. The lead II probe tables use the earlier list.
 
 | Table | Made by | One row per |
 |---|---|---|

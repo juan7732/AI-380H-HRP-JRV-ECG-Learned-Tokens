@@ -2,6 +2,15 @@
 
 Dated record of what was tried, what failed and what changed. Newest first.
 
+## 2026-11-28 · The twelve-lead probe tables remade with a wider regularisation grid
+
+`probe.py` now tries 0.0001, 0.001, 0.01, 0.1, 1 and 10 (it started at 0.01). The twelve models of the night of Nov 26 to 27 were refitted on the laptop, diagnostic and rhythm labels (`runs/leads/probe-score-wide.log`, `probe-score-rhythm-wide.log`; tables in `results/leads--probe-scores*.csv`, the old ones beside them as `...-grid-from-0.01.csv`). Notebook figures 3.3 and 3.4 were redrawn from the new tables.
+
+- **Which setting is chosen now.** Diagnostic: 0.001 in 30 of 37 fits and 0.0001 in none, so the choice is no longer at the edge. Rhythm: 0.001 in 29 and 0.0001 in 2.
+- **Per-sample vectors, diagnostic, average over models.** Large: 0.9105 before, 0.9156 now. Small: 0.9107 before, 0.9131 now. So the large models are ahead of the small ones by about 0.003. **Correction:** the evening entry below says "about 0.004", from the quicker check; the full refit gives 0.003. Intervals on single models are about 0.007.
+- **Beat-sized vectors of the large two-stage pair.** Learned cuts: 0.854 before, 0.877 now. Fixed cuts: 0.812, unchanged. The gap in favour of learned cuts on this vector grows from 0.042 to 0.065. On rhythm: learned 0.940 before, 0.949 now; fixed 0.844 unchanged.
+- **Not refitted:** the lead II tables (the edge was not being chosen there), and the twelve-lead seed and more-data models, whose vectors are on the rented volumes.
+
 ## 2026-11-27, evening · The author's audit, its controls, and the afternoon's results
 
 Written at 10:50 PM from the result files. Numbers are on the test fold unless said. The afternoon entry below describes how each experiment was set up.
