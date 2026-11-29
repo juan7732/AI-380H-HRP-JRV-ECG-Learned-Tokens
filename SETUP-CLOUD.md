@@ -118,7 +118,33 @@ The plain baseline (`baseline.py`, unchanged) trains at 0.10 seconds per step on
 | Nov 27 | Probe vectors, step 2 batch of 30 runs, LUDB, then seven twelve-lead runs (H100, $4.39 an hour) | 1:09 AM to about 8:30 AM, 7 hours 20 minutes; stopped itself | about $32 |
 | Nov 27 | Two-stage runs, sizing, five large twelve-lead runs, fine-tuning, the gap-signal test, the data download (H200, $5.29 an hour) | 1:58 AM to 9:07 AM, 7 hours 10 minutes; idle until 2:08 AM while the SSH key was fixed | about $38 |
 
-Amounts are worked out from the times and are to be checked against the RunPod bill.
+Amounts above are worked out from the times. The rows stop on the morning of Nov 27; the afternoon, evening and night of Nov 27 were not added by session.
+
+### What was billed (RunPod billing explorer, read Nov 28)
+
+Screenshots: `figures/cost-figure.png` and `figures/cost-figure-detailed.png`. The bill's days are in UTC, so each starts at 6 PM Austin time the day before, and the rows do not line up one for one with the sessions above.
+
+| Day (UTC) | Total | H200 SXM | H100 SXM | B200 | Storage |
+|---|---|---|---|---|---|
+| Nov 26 | $4.47 | $4.31 | $0 | $0 | $0.16 |
+| Nov 27 | $157.95 | $73.15 | $84.24 | $0 | $0.56 |
+| Nov 28 | $44.36 | $6.86 | $7.35 | $29.40 | $0.74 |
+| **All** | **$206.77** | **$84.31** | **$91.59** | **$29.40** | **$1.47** |
+
+The bill splits by kind of card, not by pod, so the two H100 pods are one column. Storage keeps billing while the two network volumes exist.
+
+### The pods (RunPod pod detail pages, read Nov 28)
+
+Screenshots: `figures/* Pod Details *.png`. All are Secure Cloud in US-CA-2, image `runpod/pytorch:2.2.0-cu1281-torch271-ubuntu2404`, 50 GB container disk.
+
+| Pod | Card | vCPU | Memory | Volumes |
+|---|---|---|---|---|
+| `hissing_pink_koala` | H200 SXM, $5.29 an hour | 24, Xeon Platinum 8558 | 251 GB | `thick_white_lungfish` at `/workspace` |
+| `hissing_pink_koala-migration` | H200 SXM | 27, Xeon Platinum 8558 | 287 GB | the same |
+| `tender_copper_donkey` | H100 SXM, $4.39 an hour | 16, Xeon Platinum 8462Y+ | 251 GB | the same |
+| `tender_copper_donkey-migration` | H100 SXM | 16, Xeon Platinum 8462Y+ | 251 GB | the same |
+| `dual_black_cicada` | H100 SXM | 16, Xeon Platinum 8462Y+ | 251 GB | `thick_white_lungfish` at `/workspace`, `busy_indigo_octopus` at `/workspace-2` |
+| `funny_teal_mackerel` | B200, $8.99 an hour | 24, Xeon Platinum 8568Y+ | 251 GB | both, as above |
 
 ## Fourth session, Nov 27: two machines on one volume, and running out of memory
 
