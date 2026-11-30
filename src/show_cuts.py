@@ -1,7 +1,7 @@
 """Draw where an H-Net cut a few validation recordings, next to the heartbeats. A first look, not the final measure.
 
-    uv run python show_cuts.py runs/cloud/hnet-c8-cuts.npz            the last saved step
-    uv run python show_cuts.py runs/cloud/hnet-c8-cuts.npz 400        a given step
+    uv run python src/show_cuts.py runs/cloud/hnet-c8-cuts.npz            the last saved step
+    uv run python src/show_cuts.py runs/cloud/hnet-c8-cuts.npz 400        a given step
 
 The file comes from train_hnet.py. Writes figures/cuts-<run>-step-<step>.png and prints a rough count
 of how many cuts fall near an R peak, against how many would by chance.

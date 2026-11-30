@@ -1,8 +1,8 @@
 """Do the cuts fall on heartbeats? The project's main measure (issues #13 and #14).
 
-    uv run python boundary_alignment.py runs/batch3/*-best.npz
-    uv run python boundary_alignment.py --encoding 256 runs/batch2/*-best.npz      the runs of Nov 26
-    uv run python boundary_alignment.py --stage 2 --all-marks runs/two/*-best.npz  the second stage of two-stage runs, against every kind of mark
+    uv run python src/boundary_alignment.py runs/batch3/*-best.npz
+    uv run python src/boundary_alignment.py --encoding 256 runs/batch2/*-best.npz      the runs of Nov 26
+    uv run python src/boundary_alignment.py --stage 2 --all-marks runs/two/*-best.npz  the second stage of two-stage runs, against every kind of mark
 
 Each file comes from train_hnet.py: the cuts a model made on every test recording, from the checkpoint
 that was best on validation. For every run this prints and saves two numbers:

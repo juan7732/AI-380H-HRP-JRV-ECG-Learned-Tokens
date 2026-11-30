@@ -1,6 +1,6 @@
 """Draw both levels of cuts of a two-stage H-Net on three recordings, against the marks of each beat.
 
-    uv run python show_levels.py runs/two/two-c8x10-s1-best.npz
+    uv run python src/show_levels.py runs/two/two-c8x10-s1-best.npz
 
 The file comes from train_hnet.py with two numbers after --chunk. Three validation recordings are drawn:
 a normal one, one with atrial fibrillation and one with early (premature ventricular) beats.

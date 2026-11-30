@@ -1,9 +1,9 @@
 """ECG data for the project: lead II of PTB-XL at 100 samples per second, each sample one of 1,024 levels.
 
     ./download_data.sh ptb-xl ptb-xl-plus      fetch the datasets (once)
-    uv run python ecg_data.py                  build data/encoded/
-    uv run python ecg_data.py --figures        build, then draw the check figures into figures/
-    uv run python ecg_data.py --12leads        build, and also encode all twelve leads (for the pooled-leads runs)
+    uv run python src/ecg_data.py                  build data/encoded/
+    uv run python src/ecg_data.py --figures        build, then draw the check figures into figures/
+    uv run python src/ecg_data.py --12leads        build, and also encode all twelve leads (for the pooled-leads runs)
 
 Everything built here goes into data/, which is git-ignored. Other scripts import
 encode, decode and load_encoded from this file.

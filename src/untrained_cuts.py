@@ -5,8 +5,8 @@ fresh, untrained weights that is a detector of change. This asks how much of the
 is there before training, by giving an untrained model the same number of cuts as a trained one.
 
     python untrained_cuts.py probabilities                               on the GPU: three untrained models, seeds 1 to 3
-    uv run python untrained_cuts.py cuts runs/batch3/hnet-c32-s*-best.npz   on the laptop
-    uv run python boundary_alignment.py runs/untrained/*-best.npz        the usual table, to read beside the trained runs
+    uv run python src/untrained_cuts.py cuts runs/batch3/hnet-c32-s*-best.npz   on the laptop
+    uv run python src/boundary_alignment.py runs/untrained/*-best.npz        the usual table, to read beside the trained runs
 
 probabilities: for the validation and test recordings, the untrained model's "cut here" probability at every sample.
 cuts: for each trained run named, the untrained model with the same seed gets as many cuts per recording as the trained

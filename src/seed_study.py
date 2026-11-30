@@ -1,6 +1,6 @@
 """Read the seed study: which part of the beat does each run's second stage settle on, and what decides it?
 
-    uv run python seed_study.py runs/grid
+    uv run python src/seed_study.py runs/grid
 
 The folder holds the runs of run_seeds.sh: the two-stage H-Net on lead II, trained with every combination of
 starting weights (w) and batch order (o), named grid-w<w>-o<o>, plus exact repeats of one cell (grid-w1-o1-r2, ...).

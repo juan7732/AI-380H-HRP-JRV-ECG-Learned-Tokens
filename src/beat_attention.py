@@ -6,7 +6,7 @@ vector a weight, the weights add up to 1, and the recording's vector is the weig
 weights also say which beats the classifier leaned on.
 
     python beat_attention.py train checkpoints/two-c8x10-s1-best.pt checkpoints/twofixed-c8x10-s1-best.pt    on the GPU
-    uv run python beat_attention.py score runs/attention/*.npz                                                on the laptop
+    uv run python src/beat_attention.py score runs/attention/*.npz                                                on the laptop
 
 train: the model is frozen. Its beat-sized vectors are collected for every recording, then two small classifiers are
     trained on them for the five diagnostic classes (--labels rhythm for the rhythm labels): one on the plain average

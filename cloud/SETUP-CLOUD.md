@@ -25,9 +25,11 @@ Why these choices:
 
    ```sh
    ssh -p PORT root@ADDRESS 'mkdir -p /workspace/ecg/data/encoded'
-   scp -P PORT setup_cloud.sh ecg_data.py baseline.py train_hnet.py probe.py hnet_forward.py run_batch.sh run_two.sh run_leads.sh root@ADDRESS:/workspace/ecg/
+   scp -P PORT cloud/setup_cloud.sh cloud/run_batch.sh cloud/run_two.sh cloud/run_leads.sh src/ecg_data.py src/baseline.py src/train_hnet.py src/probe.py src/hnet_forward.py root@ADDRESS:/workspace/ecg/
    scp -P PORT data/encoded/*.npz data/encoded/fiducial_points.json root@ADDRESS:/workspace/ecg/data/encoded/
    ```
+
+   On the rented machine the scripts of `cloud/` and the Python files of `src/` sit together in one folder, `/workspace/ecg/`. That is how every run was made, and it is why the `run_*.sh` files call `python train_hnet.py` with no folder in front. (In the repository they were in one folder too until Nov 29, when they were sorted into `cloud/` and `src/`.)
 
    The project repository is private, so files are copied over SSH and no GitHub credential is placed on the rented machine.
 3. On the machine:

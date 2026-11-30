@@ -2,6 +2,13 @@
 
 Dated record of what was tried, what failed and what changed. Newest first.
 
+## 2026-11-29 · The code sorted into folders
+
+No result changed. The Python files moved to `src/`, and the rented-GPU files (`SETUP-CLOUD.md`, `setup_cloud.sh`, the `run_*.sh` lists of runs) to `cloud/`. The entries below name files and commands as they were when everything sat in the repository root, which is the state tagged `v1.0-freeze`. From now a laptop command reads `uv run python src/probe.py ...`, run from the repository root. On the rented machine everything sat in one folder and still would.
+
+- **Check after the move.** `boundary_alignment.py`, imported from `src/`, gives the same numbers as the tables in `results/` for batch3 (24 runs) and two (6 runs), every column.
+- **A mistake while checking.** The session ran every script with `--help` to see that it starts. `ecg_data.py` does not read `--help`: it ran its build, twice, and rewrote `fiducial_points.json` and the three lead II files (256 levels, curved, 1,024 levels) in the git-ignored `data/encoded/`. The rebuilt files were compared with what was there before: the 1,024-level file is equal, sample for sample, to the copy of Nov 27 that was uploaded to the rented machine (`data/scratch/lead2_100hz_1024_small.npz`); all three equal the raw signal saved on Nov 26 encoded again; the 256-level file gives the simple predictors of the Nov 25 log (4.972, 3.178, 3.022, 0.372); and the marks file gives the boundary tables above unchanged. Nothing else in `data/`, `runs/`, `checkpoints/`, `figures/` or `results/` was written.
+
 ## 2026-11-28 · The twelve-lead probe tables remade with a wider regularisation grid
 
 `probe.py` now tries 0.0001, 0.001, 0.01, 0.1, 1 and 10 (it started at 0.01). The twelve models of the night of Nov 26 to 27 were refitted on the laptop, diagnostic and rhythm labels (`runs/leads/probe-score-wide.log`, `probe-score-rhythm-wide.log`; tables in `results/leads--probe-scores*.csv`, the old ones beside them as `...-grid-from-0.01.csv`). Notebook figures 3.3 and 3.4 were redrawn from the new tables.

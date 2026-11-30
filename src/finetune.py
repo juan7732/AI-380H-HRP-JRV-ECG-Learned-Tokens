@@ -6,7 +6,7 @@ training, now to recognise conditions: a small layer is added on top and every w
     python finetune.py train checkpoints/hnet-c16-s1-best.pt                on the GPU: start from the trained model
     python finetune.py train --scratch checkpoints/hnet-c16-s1-best.pt      the same network from fresh starting weights
     python finetune.py train --labels rhythm checkpoints/hnet-c16-s1-best.pt
-    uv run python finetune.py score runs/finetune/*.npz                     on the laptop: AUROC with intervals
+    uv run python src/finetune.py score runs/finetune/*.npz                     on the laptop: AUROC with intervals
 
 train: the added layer reads the average of the model's vectors over the samples (the last layer before the output
     layer, the same vector the probe calls "samples") and gives one score per class. Trained on folds 1 to 8.

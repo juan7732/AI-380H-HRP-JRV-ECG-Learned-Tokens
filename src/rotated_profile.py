@@ -18,8 +18,8 @@ What counts as a beat is the thing being tested, so four ways of cutting the rec
     the model's cuts      the second-stage cuts of a two-stage H-Net, about one per beat
 
     python rotated_profile.py cuts checkpoints/two-c8x10-s2-best.pt      on the GPU: the cuts for every recording
-    uv run python rotated_profile.py score runs/rotated/*.npz            on the laptop
-    uv run python rotated_profile.py score --labels rhythm runs/rotated/*.npz
+    uv run python src/rotated_profile.py score runs/rotated/*.npz            on the laptop
+    uv run python src/rotated_profile.py score --labels rhythm runs/rotated/*.npz
 
 The training runs saved the cuts for folds 9 and 10 only. The classifier is fitted on folds 1 to 8, so "cuts" runs
 the model once more over every recording.

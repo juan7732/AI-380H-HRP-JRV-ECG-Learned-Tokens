@@ -3,9 +3,9 @@
 Not a medical tool. The watch records lead I (wrist to finger) for 30 seconds at 512 samples per second, in microvolts.
 The twelve-lead models were trained on every lead as its own sequence, lead I among them, so they are the ones to use.
 
-    uv run python apple_watch.py build                                   on the laptop: the watch's files to our encoding
+    uv run python src/apple_watch.py build                                   on the laptop: the watch's files to our encoding
     python apple_watch.py cuts checkpoints/leads-x1-hnet-c8x10-best.pt   on the GPU: where the model cuts, how well it predicts
-    uv run python apple_watch.py draw data/apple-watch/runs/leads-x1-hnet-c8x10.npz: pictures and a short table
+    uv run python src/apple_watch.py draw data/apple-watch/runs/leads-x1-hnet-c8x10.npz: pictures and a short table
 
 Everything stays in data/apple-watch/, which is git-ignored and apart from the training data: raw/ (the files as
 exported), the encoded windows, runs/ (the models' cuts) and figures/. Nothing here is ever trained on.

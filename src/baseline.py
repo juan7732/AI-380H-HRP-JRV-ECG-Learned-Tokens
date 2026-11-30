@@ -1,7 +1,7 @@
 """Plain baseline: a Transformer that predicts the next ECG sample. No chunking.
 
-    uv run python baseline.py --steps 2000                          the small model, from scratch
-    uv run python baseline.py --steps 3000 --resume                 continue from checkpoints/baseline.pt
+    uv run python src/baseline.py --steps 2000                          the small model, from scratch
+    uv run python src/baseline.py --steps 3000 --resume                 continue from checkpoints/baseline.pt
     python baseline.py --name plain-wide-s1 --width 384 --seed 1 --steps 20000 --patience 6    the size that matches H-Net
 
 Run ecg_data.py first. The loss is reported in bits per sample: how many bits the model

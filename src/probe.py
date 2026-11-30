@@ -4,8 +4,8 @@ Two halves, because the trained models live on the rented GPU and the classifier
 
     python probe.py vectors checkpoints/*-best.pt                    on the GPU: one file of vectors per model
     python probe.py vectors --untrained checkpoints/plain-wide-best.pt   the same network with fresh starting weights
-    uv run python probe.py score runs/batch2/probe/*.npz            on the laptop: fit the classifiers and print the scores
-    uv run python probe.py score --labels rhythm runs/two/probe/*.npz    the same for rhythm statements (a second probe, added Nov 27)
+    uv run python src/probe.py score runs/batch2/probe/*.npz            on the laptop: fit the classifiers and print the scores
+    uv run python src/probe.py score --labels rhythm runs/two/probe/*.npz    the same for rhythm statements (a second probe, added Nov 27)
 
 vectors: every recording goes through the frozen model once and becomes one vector, in up to three ways:
 

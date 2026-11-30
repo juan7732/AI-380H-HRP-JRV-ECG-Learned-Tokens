@@ -4,9 +4,9 @@ Every other measure of the cuts uses PTB-XL+, whose marks come from a program. L
 The models were never trained on LUDB, so this is also a test on recordings from another hospital and device.
 
     ./download_data.sh ludb
-    uv run python ludb.py build                                   on the laptop: lead II, 100 samples per second, 1,024 levels, and the marks
+    uv run python src/ludb.py build                                   on the laptop: lead II, 100 samples per second, 1,024 levels, and the marks
     python ludb.py cuts checkpoints/hnet-c32-s1-best.pt ...       on the GPU: where each model cuts the LUDB recordings
-    uv run python ludb.py score runs/ludb/*.npz                   on the laptop: near and reached against the hand-made marks
+    uv run python src/ludb.py score runs/ludb/*.npz                   on the laptop: near and reached against the hand-made marks
 
 LUDB marks every wave with three points: its start, its peak and its end, for the P wave, the QRS complex and the T wave.
 The first and last beat of each recording are not marked. So only the stretch from the first mark to the last is scored,

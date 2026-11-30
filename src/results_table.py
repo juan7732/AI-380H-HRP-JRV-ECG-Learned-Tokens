@@ -1,8 +1,8 @@
 """One table for all models of a batch, averaged over seeds (issues #14 and #16).
 
-    uv run python results_table.py runs/batch3                    the three-seed batch on 1,024 levels
-    uv run python results_table.py runs/batch2 --encoding 256     the batch of Nov 26, one run per model
-    uv run python results_table.py runs/two --all-marks           two-stage runs: also each stage against every kind of mark
+    uv run python src/results_table.py runs/batch3                    the three-seed batch on 1,024 levels
+    uv run python src/results_table.py runs/batch2 --encoding 256     the batch of Nov 26, one run per model
+    uv run python src/results_table.py runs/two --all-marks           two-stage runs: also each stage against every kind of mark
 
 Reads what the training scripts and probe.py saved in that folder:
     <name>-best.npz      the cuts on the test fold (chunked models), measured with boundary_alignment.py

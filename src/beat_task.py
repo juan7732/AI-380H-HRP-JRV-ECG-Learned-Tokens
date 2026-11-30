@@ -13,10 +13,10 @@ surprise and the per-sample vector are scored for it). The token read is always 
        sample vector  the per-sample vector 300 ms after the R peak (the last layer before the output layer). No chunks needed.
        both           the two side by side.
 
-    uv run python beat_task.py build                                   on the laptop: MIT-BIH to our encoding
+    uv run python src/beat_task.py build                                   on the laptop: MIT-BIH to our encoding
     python beat_task.py vectors checkpoints/two-c8x10-s1-best.pt       on the GPU
-    uv run python beat_task.py score runs/beats/*.npz                  on the laptop
-    uv run python beat_task.py clock runs/beats/two-c8x10-s*.npz       on the laptop: the cuts used as a clock
+    uv run python src/beat_task.py score runs/beats/*.npz                  on the laptop
+    uv run python src/beat_task.py clock runs/beats/two-c8x10-s*.npz       on the laptop: the cuts used as a clock
 
 clock: a beat that arrives early looks normal, so no vector above finds it. But a model that makes one cut per beat
     is also timing the beats: the gap between two cuts is the time between two beats. For each beat, six numbers are
